@@ -1,0 +1,96 @@
+# DO NOT create top level (global) keys like env, arch, os, compiler.
+# The top level/global keys invoke [unwanted] matrix expansion. Also
+# see https://stackoverflow.com/q/58473000/608639 and
+# https://docs.travis-ci.com/user/reference/overview/ and
+# https://docs.travis-ci.com/user/multi-cpu-architectures and
+# https://github.com/travis-ci/travis-yml/blob/master/schema.json.
+
+language: c
+
+git:
+  depth: 5
+
+addons:
+  apt:
+    update: true
+    packages:
+      - wget
+      - pkg-config
+      - gettext
+      - texinfo
+      - fig2dev
+      - ghostscript
+      - imagemagick
+      - ttf-ubuntu-font-family
+      - libgcrypt-dev
+      - libssl-dev
+      - nettle-dev
+      - libcrypto++-dev
+      - libbotan-2-dev
+
+# Use jobs rather than matrix since we are precisely
+# specifiying our test cases. Do not move any of the
+# keys (env, os, arch, compiler, etc) into global.
+# Putting them in global invokes the matrix expansion.
+jobs:
+  include:
+      # Standard s390x build on current images
+#    - name: Bionic, GCC (s390x)
+ #     os: linux
+  #    dist: bionic
+   #   arch: s390x
+    #  compiler: gcc
+#      env:
+ #       - LDFLAGS="-Wl,-R,/usr/local/lib"
+  #      - PKG_CONFIG_PATH="/usr/local/lib/pkgconfig"
+      # Standard s390x build on current images
+    - name: Focal, GCC (s390x)
+      os: linux
+      dist: focal
+      arch: s390x
+      compiler: gcc
+      env:
+        - LDFLAGS="-Wl,-R,/usr/local/lib"
+        - PKG_CONFIG_PATH="/usr/local/lib/pkgconfig"
+
+  allow_failures:
+#    - name: Bionic, Clang (s390x)
+    - name: Focal, Clang (s390x)
+
+before_script:
+  - sudo fc-cache || true
+  - bash travis/install_libgpg-error.sh
+
+script:
+  - cd bench-slopes
+  - ./autogen.sh
+  - cd build
+  - ../configure
+  - make -j 3
+  - cd ../..
+  - ./autogen.sh
+  - ./configure -enable-maintainer-mode
+  - make -j 3
+  - cat /proc/cpuinfo
+  - echo 'chacha20 - asm impl:'
+  - tests/bench-slope --repetitions 2048 cipher chacha20
+  - echo 'aes - asm impl:'
+  - tests/bench-slope --repetitions 2048 cipher aes
+  - echo 'openssl - chacha20:'
+  - bench-slopes/build/src/bench-slope-openssl --repetitions 2048 cipher chacha20
+  - echo 'openssl - aes:'
+  - bench-slopes/build/src/bench-slope-openssl --repetitions 2048 cipher aes-128
+  - echo 'system gcrypt - chacha20:'
+  - bench-slopes/build/src/bench-slope-gcrypt --repetitions 2048 cipher chacha20
+  - echo 'system gcrypt - aes:'
+  - bench-slopes/build/src/bench-slope-gcrypt --repetitions 2048 cipher aes-128
+#  - echo 'chacha20 - c impl:'
+#  - tests/bench-slope --disable-hwf all --repetitions 2048 --cpu-mhz 5200 cipher chacha20
+#  - make check
+
+notifications:
+  email:
+    recipients:
+      - jussi.kivilinna@iki.fi
+    on_success: always # default: change
+    on_failure: always # default: always
