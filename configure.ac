@@ -1552,6 +1552,29 @@ fi
 
 
 #
+# Check whether GCC inline assembler supports VAES instructions
+#
+AC_CACHE_CHECK([whether GCC inline assembler supports VAES instructions],
+       [gcry_cv_gcc_inline_asm_vaes],
+       [if test "$mpi_cpu_arch" != "x86" ||
+           test "$try_asm_modules" != "yes" ; then
+          gcry_cv_gcc_inline_asm_vaes="n/a"
+        else
+          gcry_cv_gcc_inline_asm_vaes=no
+          AC_COMPILE_IFELSE([AC_LANG_SOURCE(
+          [[void a(void) {
+              __asm__("vaesenclast %%ymm7,%%ymm7,%%ymm1\n\t":::"cc");
+              __asm__("vaesenclast %%zmm7,%%zmm7,%%zmm1\n\t":::"cc");
+            }]])],
+          [gcry_cv_gcc_inline_asm_vaes=yes])
+        fi])
+if test "$gcry_cv_gcc_inline_asm_vaes" = "yes" ; then
+   AC_DEFINE(HAVE_GCC_INLINE_ASM_VAES,1,
+     [Defined if inline assembler supports VAES instructions])
+fi
+
+
+#
 # Check whether GCC inline assembler supports BMI2 instructions
 #
 AC_CACHE_CHECK([whether GCC inline assembler supports BMI2 instructions],
@@ -2514,6 +2537,9 @@ if test "$found" = "1" ; then
       if test x"$aesnisupport" = xyes ; then
         # Build with the AES-NI/AVX2 implementation
         GCRYPT_CIPHERS="$GCRYPT_CIPHERS camellia-aesni-avx2-amd64.lo"
+
+        # Build with the VAES/AVX2 implementation
+        GCRYPT_CIPHERS="$GCRYPT_CIPHERS camellia-vaes-avx2-amd64.lo"
       fi
    fi
 fi
