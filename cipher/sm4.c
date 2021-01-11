@@ -47,13 +47,19 @@
 # endif
 #endif
 
-/* USE_AESNI_AVX inidicates whether to compile with Intel AES-NI/AVX2 code. */
+/* USE_AESNI_AVX2 inidicates whether to compile with Intel AES-NI/AVX2 code. */
 #undef USE_AESNI_AVX2
 #if defined(ENABLE_AESNI_SUPPORT) && defined(ENABLE_AVX2_SUPPORT)
 # if defined(__x86_64__) && (defined(HAVE_COMPATIBLE_GCC_AMD64_PLATFORM_AS) || \
      defined(HAVE_COMPATIBLE_GCC_WIN64_PLATFORM_AS))
 #  define USE_AESNI_AVX2 1
 # endif
+#endif
+
+/* USE_VAES_AVX2 inidicates whether to compile with Intel VAES/AVX2 code. */
+#undef USE_VAES_AVX2
+#if defined(USE_AESNI_AVX2) && defined(HAVE_GCC_INLINE_ASM_VAES)
+# define USE_VAES_AVX2 1
 #endif
 
 /* Assembly implementations use SystemV ABI, ABI conversion and additional
@@ -93,6 +99,7 @@ typedef struct
 #endif
 #ifdef USE_AESNI_AVX2
   unsigned int use_aesni_avx2:1;
+  unsigned int use_vaes_avx2:1;
 #endif
 } SM4_context;
 
@@ -241,6 +248,40 @@ extern void _gcry_sm4_aesni_avx2_ocb_auth(const u32 *rk_enc,
 					  const u64 Ls[16]) ASM_FUNC_ABI;
 #endif /* USE_AESNI_AVX2 */
 
+#ifdef USE_VAES_AVX2
+extern void _gcry_sm4_vaes_avx2_ctr_enc(const u32 *rk_enc, byte *out,
+					 const byte *in,
+					 byte *ctr) ASM_FUNC_ABI;
+
+extern void _gcry_sm4_vaes_avx2_cbc_dec(const u32 *rk_dec, byte *out,
+					 const byte *in,
+					 byte *iv) ASM_FUNC_ABI;
+
+extern void _gcry_sm4_vaes_avx2_cfb_dec(const u32 *rk_enc, byte *out,
+					 const byte *in,
+					 byte *iv) ASM_FUNC_ABI;
+
+extern void _gcry_sm4_vaes_avx2_ocb_enc(const u32 *rk_enc,
+					 unsigned char *out,
+					 const unsigned char *in,
+					 unsigned char *offset,
+					 unsigned char *checksum,
+					 const u64 Ls[16]) ASM_FUNC_ABI;
+
+extern void _gcry_sm4_vaes_avx2_ocb_dec(const u32 *rk_dec,
+					 unsigned char *out,
+					 const unsigned char *in,
+					 unsigned char *offset,
+					 unsigned char *checksum,
+					 const u64 Ls[16]) ASM_FUNC_ABI;
+
+extern void _gcry_sm4_vaes_avx2_ocb_auth(const u32 *rk_enc,
+					  const unsigned char *abuf,
+					  unsigned char *offset,
+					  unsigned char *checksum,
+					  const u64 Ls[16]) ASM_FUNC_ABI;
+#endif /* USE_VAES_AVX2 */
+
 static inline void prefetch_sbox_table(void)
 {
   const volatile byte *vtab = (void *)&sbox_table;
@@ -371,6 +412,9 @@ sm4_setkey (void *context, const byte *key, const unsigned keylen,
 #endif
 #ifdef USE_AESNI_AVX2
   ctx->use_aesni_avx2 = (hwf & HWF_INTEL_AESNI) && (hwf & HWF_INTEL_AVX2);
+#endif
+#ifdef USE_VAES_AVX2
+  ctx->use_vaes_avx2 = (hwf & HWF_INTEL_VAES) && (hwf & HWF_INTEL_AVX2);
 #endif
 
   /* Setup bulk encryption routines.  */
@@ -526,10 +570,15 @@ _gcry_sm4_ctr_enc(void *context, unsigned char *ctr,
 #ifdef USE_AESNI_AVX2
   if (ctx->use_aesni_avx2)
     {
+      int use_vaes = ctx->use_vaes_avx2;
+
       /* Process data in 16 block chunks. */
       while (nblocks >= 16)
         {
-          _gcry_sm4_aesni_avx2_ctr_enc(ctx->rkey_enc, outbuf, inbuf, ctr);
+          if (use_vaes)
+            _gcry_sm4_vaes_avx2_ctr_enc(ctx->rkey_enc, outbuf, inbuf, ctr);
+          else
+            _gcry_sm4_aesni_avx2_ctr_enc(ctx->rkey_enc, outbuf, inbuf, ctr);
 
           nblocks -= 16;
           outbuf += 16 * 16;
@@ -627,10 +676,15 @@ _gcry_sm4_cbc_dec(void *context, unsigned char *iv,
 #ifdef USE_AESNI_AVX2
   if (ctx->use_aesni_avx2)
     {
+      int use_vaes = ctx->use_vaes_avx2;
+
       /* Process data in 16 block chunks. */
       while (nblocks >= 16)
         {
-          _gcry_sm4_aesni_avx2_cbc_dec(ctx->rkey_dec, outbuf, inbuf, iv);
+          if (use_vaes)
+            _gcry_sm4_vaes_avx2_cbc_dec(ctx->rkey_dec, outbuf, inbuf, iv);
+          else
+            _gcry_sm4_aesni_avx2_cbc_dec(ctx->rkey_dec, outbuf, inbuf, iv);
 
           nblocks -= 16;
           outbuf += 16 * 16;
@@ -721,10 +775,15 @@ _gcry_sm4_cfb_dec(void *context, unsigned char *iv,
 #ifdef USE_AESNI_AVX2
   if (ctx->use_aesni_avx2)
     {
+      int use_vaes = ctx->use_vaes_avx2;
+
       /* Process data in 16 block chunks. */
       while (nblocks >= 16)
         {
-          _gcry_sm4_aesni_avx2_cfb_dec(ctx->rkey_enc, outbuf, inbuf, iv);
+          if (use_vaes)
+            _gcry_sm4_vaes_avx2_cfb_dec(ctx->rkey_enc, outbuf, inbuf, iv);
+          else
+            _gcry_sm4_aesni_avx2_cfb_dec(ctx->rkey_enc, outbuf, inbuf, iv);
 
           nblocks -= 16;
           outbuf += 16 * 16;
@@ -818,6 +877,7 @@ _gcry_sm4_ocb_crypt (gcry_cipher_hd_t c, void *outbuf_arg,
 #ifdef USE_AESNI_AVX2
   if (ctx->use_aesni_avx2)
     {
+      int use_vaes = ctx->use_vaes_avx2;
       u64 Ls[16];
       unsigned int n = 16 - (blkn % 16);
       u64 *l;
@@ -847,12 +907,24 @@ _gcry_sm4_ocb_crypt (gcry_cipher_hd_t c, void *outbuf_arg,
 	      blkn += 16;
 	      *l = (uintptr_t)(void *)ocb_get_l(c, blkn - blkn % 16);
 
-	      if (encrypt)
-		_gcry_sm4_aesni_avx2_ocb_enc(ctx->rkey_enc, outbuf, inbuf,
-					     c->u_iv.iv, c->u_ctr.ctr, Ls);
-	      else
-		_gcry_sm4_aesni_avx2_ocb_dec(ctx->rkey_dec, outbuf, inbuf,
-					     c->u_iv.iv, c->u_ctr.ctr, Ls);
+              if (use_vaes)
+                {
+                  if (encrypt)
+                    _gcry_sm4_vaes_avx2_ocb_enc(ctx->rkey_enc, outbuf, inbuf,
+                                                c->u_iv.iv, c->u_ctr.ctr, Ls);
+                  else
+                    _gcry_sm4_vaes_avx2_ocb_dec(ctx->rkey_dec, outbuf, inbuf,
+                                                c->u_iv.iv, c->u_ctr.ctr, Ls);
+                }
+              else
+                {
+                  if (encrypt)
+                    _gcry_sm4_aesni_avx2_ocb_enc(ctx->rkey_enc, outbuf, inbuf,
+                                                c->u_iv.iv, c->u_ctr.ctr, Ls);
+                  else
+                    _gcry_sm4_aesni_avx2_ocb_dec(ctx->rkey_dec, outbuf, inbuf,
+                                                c->u_iv.iv, c->u_ctr.ctr, Ls);
+                }
 
 	      nblocks -= 16;
 	      outbuf += 16 * 16;
@@ -988,6 +1060,7 @@ _gcry_sm4_ocb_auth (gcry_cipher_hd_t c, const void *abuf_arg, size_t nblocks)
   if (ctx->use_aesni_avx2)
     {
       u64 Ls[16];
+      int use_vaes = ctx->use_vaes_avx2;
       unsigned int n = 16 - (blkn % 16);
       u64 *l;
       int i;
@@ -1016,9 +1089,14 @@ _gcry_sm4_ocb_auth (gcry_cipher_hd_t c, const void *abuf_arg, size_t nblocks)
 	      blkn += 16;
 	      *l = (uintptr_t)(void *)ocb_get_l(c, blkn - blkn % 16);
 
-	      _gcry_sm4_aesni_avx2_ocb_auth(ctx->rkey_enc, abuf,
-					    c->u_mode.ocb.aad_offset,
-					    c->u_mode.ocb.aad_sum, Ls);
+              if (use_vaes)
+                _gcry_sm4_vaes_avx2_ocb_auth(ctx->rkey_enc, abuf,
+                                              c->u_mode.ocb.aad_offset,
+                                              c->u_mode.ocb.aad_sum, Ls);
+              else
+                _gcry_sm4_aesni_avx2_ocb_auth(ctx->rkey_enc, abuf,
+                                              c->u_mode.ocb.aad_offset,
+                                              c->u_mode.ocb.aad_sum, Ls);
 
 	      nblocks -= 16;
 	      abuf += 16 * 16;
