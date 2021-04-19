@@ -49,7 +49,7 @@ static inline u32
 LOAD32(mpi_ptr_t x, unsigned int pos)
 {
   unsigned int shr = (pos % 2) * 32;
-  return (x[pos / 2] >> shr);
+  return (x[pos / 2] >> shr) & 0xffffffff;
 }
 
 static inline mpi_limb64_t
@@ -1528,10 +1528,12 @@ _gcry_mpi_ec_nist384_mod (gcry_mpi_t w, mpi_ec_t ctx)
   mpi_ptr_t pp;
   mpi_size_t wsize = (384 + BITS_PER_MPI_LIMB64 - 1) / BITS_PER_MPI_LIMB64;
   mpi_limb64_t s[wsize + 1];
+  mpi_limb64_t ns[wsize + 1];
   mpi_limb64_t t[wsize + 1];
   mpi_limb64_t d[wsize + 1];
   mpi_limb64_t x[wsize + 1];
   int was_negative;
+    int i;
 
   MPN_NORMALIZE (w->d, w->nlimbs);
   if (mpi_nbits_more_than (w, 2 * 384))
@@ -1545,6 +1547,166 @@ _gcry_mpi_ec_nist384_mod (gcry_mpi_t w, mpi_ec_t ctx)
 
   /* See "FIPS 186-4, D.2.4 Curve P-384". */
 
+#if 1
+  {
+    mpi_limb64_t cy[wsize];
+    int carry;
+
+    memset (cy, 0, sizeof(cy));
+
+    /* T */
+    s[5] = LOAD64(wp, 5);
+    s[4] = LOAD64(wp, 4);
+    s[3] = LOAD64(wp, 3);
+    s[2] = LOAD64(wp, 2);
+    s[1] = LOAD64(wp, 1);
+    s[0] = LOAD64(wp, 0);
+
+#define Z -1
+#define ADD_PAIR32(carry, acc, src, hi_offs, lo_offs) do { \
+    if ((hi_offs) != Z || (lo_offs) != Z) \
+      { \
+	mpi_limb64_t __w; \
+	if ((lo_offs) + 1 == (hi_offs) && (lo_offs) % 2 == 0)  \
+	  __w = LOAD64(src, (lo_offs) / 2); \
+	else \
+	  __w = LIMB64_FROM2x32((hi_offs) == Z ? 0 : LOAD32(src, hi_offs), \
+				(lo_offs) == Z ? 0 : LOAD32(src, lo_offs)); \
+	ADD2_LIMB64(carry, acc, carry, acc, 0, __w); \
+      } \
+  } while (0)
+
+#define SUB_PAIR32(carry, acc, src, hi_offs, lo_offs) do { \
+    if ((hi_offs) != Z || (lo_offs) != Z) \
+      { \
+	mpi_limb64_t __w; \
+	if ((lo_offs) + 1 == (hi_offs) && (lo_offs) % 2 == 0) \
+	  __w = LOAD64(src, (lo_offs) / 2); \
+	else \
+	  __w = LIMB64_FROM2x32((hi_offs) == Z ? 0 : LOAD32(src, hi_offs), \
+				(lo_offs) == Z ? 0 : LOAD32(src, lo_offs)); \
+	SUB2_LIMB64(carry, acc, carry, acc, 0, __w); \
+      } \
+  } while (0)
+
+    /* T + S1 */
+    ADD_PAIR32(cy[5], s[5], wp, Z, Z);
+	  ADD_PAIR32(cy[4], s[4], wp, Z, Z);
+	        ADD_PAIR32(cy[3], s[3], wp, Z, 23);
+	              ADD_PAIR32(cy[2], s[2], wp, 22, 21);
+			    ADD_PAIR32(cy[1], s[1], wp, Z, Z);
+				  ADD_PAIR32(cy[0], s[0], wp, Z, Z);
+
+    /* T + 2*S1 */
+    ADD_PAIR32(cy[5], s[5], wp, Z, Z);
+	  ADD_PAIR32(cy[4], s[4], wp, Z, Z);
+	        ADD_PAIR32(cy[3], s[3], wp, Z, 23);
+	              ADD_PAIR32(cy[2], s[2], wp, 22, 21);
+			    ADD_PAIR32(cy[1], s[1], wp, Z, Z);
+				  ADD_PAIR32(cy[0], s[0], wp, Z, Z);
+
+    /* T + S1 + S2 */
+    ADD_PAIR32(cy[5], s[5], wp, 23, 22);
+	  ADD_PAIR32(cy[4], s[4], wp, 21, 20);
+	        ADD_PAIR32(cy[3], s[3], wp, 19, 18);
+	              ADD_PAIR32(cy[2], s[2], wp, 17, 16);
+			    ADD_PAIR32(cy[1], s[1], wp, 15, 14);
+				  ADD_PAIR32(cy[0], s[0], wp, 13, 12);
+
+    /* T + S1 + S2 + S3 */
+    ADD_PAIR32(cy[5], s[5], wp, 20, 19);
+	  ADD_PAIR32(cy[4], s[4], wp, 18, 17);
+	        ADD_PAIR32(cy[3], s[3], wp, 16, 15);
+	              ADD_PAIR32(cy[2], s[2], wp, 14, 13);
+			    ADD_PAIR32(cy[1], s[1], wp, 12, 23);
+				  ADD_PAIR32(cy[0], s[0], wp, 22, 21);
+
+    /* T + S1 + S2 + S3 + S4 */
+    ADD_PAIR32(cy[5], s[5], wp, 19, 18);
+	  ADD_PAIR32(cy[4], s[4], wp, 17, 16);
+	        ADD_PAIR32(cy[3], s[3], wp, 15, 14);
+	              ADD_PAIR32(cy[2], s[2], wp, 13, 12);
+			    ADD_PAIR32(cy[1], s[1], wp, 20, Z);
+				  ADD_PAIR32(cy[0], s[0], wp, 23, Z);
+
+    /* T + S1 + S2 + S3 + S4 + S5 */
+    ADD_PAIR32(cy[5], s[5], wp, Z, Z);
+	  ADD_PAIR32(cy[4], s[4], wp, Z, Z);
+	        ADD_PAIR32(cy[3], s[3], wp, 23, 22);
+	              ADD_PAIR32(cy[2], s[2], wp, 21, 20);
+			    ADD_PAIR32(cy[1], s[1], wp, Z, Z);
+				  ADD_PAIR32(cy[0], s[0], wp, Z, Z);
+
+    /* T + S1 + S2 + S3 + S4 + S5 + S6 */
+    ADD_PAIR32(cy[5], s[5], wp, Z, Z);
+	  ADD_PAIR32(cy[4], s[4], wp, Z, Z);
+	        ADD_PAIR32(cy[3], s[3], wp, Z, Z);
+	              ADD_PAIR32(cy[2], s[2], wp, 23, 22);
+			    ADD_PAIR32(cy[1], s[1], wp, 21, Z);
+				  ADD_PAIR32(cy[0], s[0], wp, Z, 20);
+
+    /* T + S1 + S2 + S3 + S4 + S5 + S6 - D1 */
+    SUB_PAIR32(cy[5], s[5], wp, 22, 21);
+	  SUB_PAIR32(cy[4], s[4], wp, 20, 19);
+	        SUB_PAIR32(cy[3], s[3], wp, 18, 17);
+	              SUB_PAIR32(cy[2], s[2], wp, 16, 15);
+			    SUB_PAIR32(cy[1], s[1], wp, 14, 13);
+				  SUB_PAIR32(cy[0], s[0], wp, 12, 23);
+
+    /* T + S1 + S2 + S3 + S4 + S5 + S6 - D1 - D2 */
+    SUB_PAIR32(cy[5], s[5], wp, Z, Z);
+	  SUB_PAIR32(cy[4], s[4], wp, Z, Z);
+	        SUB_PAIR32(cy[3], s[3], wp, Z, Z);
+	              SUB_PAIR32(cy[2], s[2], wp, Z, 23);
+			    SUB_PAIR32(cy[1], s[1], wp, 22, 21);
+				  SUB_PAIR32(cy[0], s[0], wp, 20, Z);
+
+    /* T + S1 + S2 + S3 + S4 + S5 + S6 - D1 - D2 - D3 */
+    SUB_PAIR32(cy[5], s[5], wp, Z, Z);
+	  SUB_PAIR32(cy[4], s[4], wp, Z, Z);
+	        SUB_PAIR32(cy[3], s[3], wp, Z, Z);
+	              SUB_PAIR32(cy[2], s[2], wp, Z, 23);
+			    SUB_PAIR32(cy[1], s[1], wp, 23, Z);
+				  SUB_PAIR32(cy[0], s[0], wp, Z, Z);
+
+    ADD2_LIMB64(cy[1], s[1], cy[1], s[1], -HIBIT_LIMB64(cy[0]), cy[0]);
+    ADD2_LIMB64(cy[2], s[2], cy[2], s[2], -HIBIT_LIMB64(cy[1]), cy[1]);
+    ADD2_LIMB64(cy[3], s[3], cy[3], s[3], -HIBIT_LIMB64(cy[2]), cy[2]);
+    ADD2_LIMB64(cy[4], s[4], cy[4], s[4], -HIBIT_LIMB64(cy[3]), cy[3]);
+    ADD2_LIMB64(cy[5], s[5], cy[5], s[5], -HIBIT_LIMB64(cy[4]), cy[4]);
+
+    STORE64(wp, 0, s[0]);
+    STORE64(wp, 1, s[1]);
+    STORE64(wp, 2, s[2]);
+    STORE64(wp, 3, s[3]);
+    STORE64(wp, 4, s[4]);
+    STORE64(wp, 5, s[5]);
+
+    was_negative = 0;
+    carry = LO32_LIMB64(cy[5]);
+    while (carry < 0)
+      {
+	carry += _gcry_mpih_add_n (wp, wp, pp, 384 / BITS_PER_MPI_LIMB);
+	was_negative = 1;
+      }
+    while (!was_negative)
+      {
+	mpi_limb_t y[384 / BITS_PER_MPI_LIMB];
+	carry -= _gcry_mpih_sub_n (y, wp, pp, 384 / BITS_PER_MPI_LIMB);
+	if (carry < 0)
+	  break;
+	memcpy (wp, y, 384 / BYTES_PER_MPI_LIMB);
+	if (carry == 0)
+	  break;
+      }
+
+    w->nlimbs = 384 / BITS_PER_MPI_LIMB;
+    MPN_NORMALIZE (wp, w->nlimbs);
+    return;
+  }
+#endif
+
+#if 0
   /* "S1 + S1" with 64-bit limbs:
    *     [0:A23]:[A22:A21]
    *  +  [0:A23]:[A22:A21]
@@ -1655,6 +1817,8 @@ _gcry_mpi_ec_nist384_mod (gcry_mpi_t w, mpi_ec_t ctx)
   SUB7_LIMB64 (s[6], s[5], s[4], s[3], s[2], s[1], s[0],
                s[6], s[5], s[4], s[3], s[2], s[1], s[0],
                d[6], d[5], d[4], d[3], d[2], d[1], d[0]);
+
+#endif
 
   /* "mod p" */
   was_negative = 0;
