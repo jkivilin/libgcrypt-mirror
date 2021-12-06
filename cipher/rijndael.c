@@ -603,7 +603,7 @@ do_setkey (RIJNDAEL_context *ctx, const byte *key, const unsigned keylen,
       bulk_ops->ocb_crypt = _gcry_aes_ppc9le_ocb_crypt;
       bulk_ops->ocb_auth = _gcry_aes_ppc9le_ocb_auth;
       bulk_ops->xts_crypt = _gcry_aes_ppc9le_xts_crypt;
-      //if (hwfeatures & HWF_PPC_ARCH_3_10)  /* for P10 */
+      if (hwfeatures & HWF_PPC_ARCH_3_10)  /* for P10 */
           bulk_ops->gcm_crypt = _gcry_aes_p10le_gcm_crypt;
     }
 #endif
