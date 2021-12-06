@@ -83,6 +83,7 @@ sm3_init (void *context, unsigned int flags)
   (void)features;
 }
 
+#if 0
 
 /*
   Transform the message X which consists of 16 32-bit-words. See
@@ -256,6 +257,515 @@ transform (void *ctx, const unsigned char *data, size_t nblks)
   return burn;
 }
 
+#else
+
+static inline __attribute__((always_inline)) u32
+rolx(u32 x, u32 n)
+{
+#if 1
+  asm ("rorxl %2, %1, %0"
+       : "=r" (x)
+       : "rm0" (x), "Jr" (32 - ((n) & 31))
+       : );
+  return x;
+#else
+  return rol(x, n);
+#endif
+}
+
+static inline __attribute__((always_inline)) u32
+andn(u32 x, u32 y)
+{
+#if 1
+  asm ("andnl %2, %1, %0"
+       : "=r" (x)
+       : "r0" (x), "rm" (y));
+  return x;
+#else
+  return ~x & y;
+#endif
+}
+
+/*
+  Transform the message X which consists of 16 32-bit-words. See
+  GM/T 004-2012 for details.  */
+#define R(i,a,b,c,d,e,f,g,h,t,w1,w1w2) do                             \
+          {                                                           \
+            u32 a12 = rolx ((a), 12);                                 \
+            ss1 = rol ((a12 + (e) + (t)), 7);                         \
+            h += ss1;                                                 \
+            h += (w1);                                                \
+            h += GG##i(e,f,g);                                        \
+            ss2 = ss1 ^ a12;                                          \
+            f = rolx ((f), 19);                                       \
+            d += (w1w2);                                              \
+            d += ss2;                                                 \
+            d += FF##i(a,b,c);                                        \
+            b = rolx ((b), 9);                                        \
+            h = P0 ((h));                                             \
+          } while (0)
+
+#define R1(a,b,c,d,e,f,g,h,t,w1,w1w2) R(1,a,b,c,d,e,f,g,h,t,w1,w1w2)
+#define R2(a,b,c,d,e,f,g,h,t,w1,w1w2) R(2,a,b,c,d,e,f,g,h,t,w1,w1w2)
+
+#define FF1(x, y, z)  (x ^ y ^ z)
+
+#define FF2(x, y, z)  ((x & y) | (x & z) | (y & z))
+//#define FF2(x, y, z)  ((x & y) ^ (x & z) ^ (y & z))
+//#define FF2(x, y, z) (((x ^ y) & z) | andn((x ^ y), x))
+
+#define GG1(x, y, z)  (x ^ y ^ z)
+
+#define GG2(x, y, z)  ((x & y) | andn(x, z))
+
+/* Message expansion */
+#define P0(x) ((x) ^ rolx ((x), 9) ^ rol ((x), 17))
+#define P1(x) ((x) ^ rol ((x), 15) ^ rol ((x), 23))
+#define I(i)  ( w[(i)&15] = buf_get_be32(data + (i) * 4) )
+#define W1(i) ( w[(i)&15] )
+#define W2(i) ( w[(i)&15] =   P1(w[((i)-16)&15] \
+                               ^ w[((i)-9)&15] \
+                               ^ rol (w[((i)-3)&15], 15)) \
+                            ^ rol (w[((i)-13)&15], 7) \
+                            ^ w[((i)-6)&15] )
+#define tW1(i) ( t[(i)%3] )
+#define tW2(i) ( t[(i)%3] =   P1(w[((i)-16)&15] \
+                               ^ w[((i)-9)&15] \
+                               ^ rol (w[((i)-3)&15], 15)) \
+                            ^ rol (w[((i)-13)&15], 7) \
+                            ^ w[((i)-6)&15] )
+#define sW1(i) ( s[(i)%3] )
+
+static unsigned int
+transform (void *ctx, const unsigned char *data, size_t nblks)
+{
+  SM3_CONTEXT *hd = ctx;
+  static const u32 K[64] = {
+    0x79cc4519, 0xf3988a32, 0xe7311465, 0xce6228cb,
+    0x9cc45197, 0x3988a32f, 0x7311465e, 0xe6228cbc,
+    0xcc451979, 0x988a32f3, 0x311465e7, 0x6228cbce,
+    0xc451979c, 0x88a32f39, 0x11465e73, 0x228cbce6,
+    0x9d8a7a87, 0x3b14f50f, 0x7629ea1e, 0xec53d43c,
+    0xd8a7a879, 0xb14f50f3, 0x629ea1e7, 0xc53d43ce,
+    0x8a7a879d, 0x14f50f3b, 0x29ea1e76, 0x53d43cec,
+    0xa7a879d8, 0x4f50f3b1, 0x9ea1e762, 0x3d43cec5,
+    0x7a879d8a, 0xf50f3b14, 0xea1e7629, 0xd43cec53,
+    0xa879d8a7, 0x50f3b14f, 0xa1e7629e, 0x43cec53d,
+    0x879d8a7a, 0x0f3b14f5, 0x1e7629ea, 0x3cec53d4,
+    0x79d8a7a8, 0xf3b14f50, 0xe7629ea1, 0xcec53d43,
+    0x9d8a7a87, 0x3b14f50f, 0x7629ea1e, 0xec53d43c,
+    0xd8a7a879, 0xb14f50f3, 0x629ea1e7, 0xc53d43ce,
+    0x8a7a879d, 0x14f50f3b, 0x29ea1e76, 0x53d43cec,
+    0xa7a879d8, 0x4f50f3b1, 0x9ea1e762, 0x3d43cec5
+  };
+  static const u32 be32mask[4] __attribute__((aligned(16))) = {
+    0x00010203, 0x04050607, 0x08090a0b, 0x0c0d0e0f
+  };
+
+  register u32 a;
+  register u32 b;
+  register u32 c;
+  register u32 d;
+  register u32 e;
+  register u32 f;
+  register u32 g;
+  register u32 h;
+  register u32 ss1;
+  register u32 ss2;
+  u32 iw[3][2][8] __attribute__((aligned(32)));
+  u32 xw[18][2][8] __attribute__((aligned(32)));
+  unsigned int xwpos;
+  u32 vw1[4] __attribute__((aligned(16)));
+  u32 vw1w2[4] __attribute__((aligned(16)));
+
+  asm volatile ("vbroadcasti128 %[be32mask], %%ymm15;\n\t"
+                :
+                : [be32mask] "m" (*be32mask)
+                : "memory");
+
+  while (nblks)
+    {
+      if (nblks >= 2)
+        {
+          asm volatile ("vmovdqu 0*16(%[data]), %%ymm10;\n\t"
+                        "vmovdqu 2*16(%[data]), %%ymm11;\n\t"
+                        "vmovdqu 4*16(%[data]), %%ymm12;\n\t"
+                        "vmovdqu 6*16(%[data]), %%ymm13;\n\t"
+                        "vpshufb %%ymm15, %%ymm10, %%ymm10;\n\t"
+                        "vpshufb %%ymm15, %%ymm11, %%ymm11;\n\t"
+                        "vpshufb %%ymm15, %%ymm12, %%ymm12;\n\t"
+                        "vpshufb %%ymm15, %%ymm13, %%ymm13;\n\t"
+                        "vperm2i128 $0x20, %%ymm12, %%ymm10, %%ymm1;\n\t"
+                        "vperm2i128 $0x31, %%ymm12, %%ymm10, %%ymm2;\n\t"
+                        "vperm2i128 $0x20, %%ymm13, %%ymm11, %%ymm3;\n\t"
+                        "vperm2i128 $0x31, %%ymm13, %%ymm11, %%ymm4;\n\t"
+                        :
+                        : [data] "r" (data),
+                          [be32mask] "m" (*be32mask)
+                        : "memory");
+          data += 64 * 2;
+        }
+      else
+        {
+          asm volatile ("vmovdqu 0*16(%[data]), %%xmm1;\n\t" /* XMM1: w3, w2, w1, w0 */
+                        "vmovdqu 1*16(%[data]), %%xmm2;\n\t" /* XMM2: w7, w6, w5, w4 */
+                        "vmovdqu 2*16(%[data]), %%xmm3;\n\t" /* XMM3: w11, w10, w9, w8 */
+                        "vmovdqu 3*16(%[data]), %%xmm4;\n\t" /* XMM4: w15, w14, w13, w12 */
+                        "vpshufb %%xmm15, %%xmm1, %%xmm1;\n\t"
+                        "vpshufb %%xmm15, %%xmm2, %%xmm2;\n\t"
+                        "vpshufb %%xmm15, %%xmm3, %%xmm3;\n\t"
+                        "vpshufb %%xmm15, %%xmm4, %%xmm4;\n\t"
+                        :
+                        : [data] "r" (data),
+                          [be32mask] "m" (*be32mask)
+                        : "memory");
+          data += 64;
+        }
+
+      asm volatile ("vpxor %%ymm1, %%ymm2, %%ymm6;\n\t"
+                    "vmovdqa %%ymm1, %[iw1];\n\t"
+                    "vmovdqa %%ymm6, %[iw1w2];\n\t"
+                    "vpxor %%ymm2, %%ymm3, %%ymm7;\n\t"
+                    "vpxor %%ymm3, %%ymm4, %%ymm8;\n\t"
+                    : [iw1] "=m" (*iw[0][0]),
+                      [iw1w2] "=m" (*iw[0][1])
+                    :
+                    : "memory");
+
+      a = hd->h0;
+      b = hd->h1;
+      c = hd->h2;
+      d = hd->h3;
+      e = hd->h4;
+      f = hd->h5;
+      g = hd->h6;
+      h = hd->h7;
+
+      R1(a, b, c, d, e, f, g, h, K[0], iw[0][0][0], iw[0][1][0]);
+      R1(d, a, b, c, h, e, f, g, K[1], iw[0][0][1], iw[0][1][1]);
+      R1(c, d, a, b, g, h, e, f, K[2], iw[0][0][2], iw[0][1][2]);
+      R1(b, c, d, a, f, g, h, e, K[3], iw[0][0][3], iw[0][1][3]);
+
+      asm volatile ("vmovdqa %%ymm2, %[iw1];\n\t"
+                    "vmovdqa %%ymm7, %[iw1w2];\n\t"
+                    : [iw1] "=m" (*iw[1][0]),
+                      [iw1w2] "=m" (*iw[1][1])
+                    :
+                    : "memory");
+
+      R1(a, b, c, d, e, f, g, h, K[4], iw[1][0][0], iw[1][1][0]);
+      R1(d, a, b, c, h, e, f, g, K[5], iw[1][0][1], iw[1][1][1]);
+      R1(c, d, a, b, g, h, e, f, K[6], iw[1][0][2], iw[1][1][2]);
+      R1(b, c, d, a, f, g, h, e, K[7], iw[1][0][3], iw[1][1][3]);
+
+      asm volatile ("vmovdqa %%ymm3, %[iw1];\n\t"
+                    "vmovdqa %%ymm8, %[iw1w2];\n\t"
+                    : [iw1] "=m" (*iw[2][0]),
+                      [iw1w2] "=m" (*iw[2][1])
+                    :
+                    : "memory");
+
+      asm volatile ("vpshufd $0b00000000, %%ymm1, %%ymm0;\n\t"   /* XMM0: xx, w0, xx, xx */
+                    "vpshufd $0b11111001, %%ymm1, %%ymm1;\n\t"   /* XMM1: xx, w3, w2, w1 */
+                    /*"vmovdqa %%ymm2, %%ymm2\n\t"*/             /* XMM2: xx, w6, w5, w4 */
+                    "vpshufd $0b11111001, %%ymm4, %%ymm5;\n\t"   /* XMM5: xx, w15, w14, w13 */
+                    "vpalignr $8, %%ymm3, %%ymm4, %%ymm4;\n\t"   /* XMM4: xx, w12, w11, w10 */
+                    "vpalignr $12, %%ymm2, %%ymm3, %%ymm3;\n\t"  /* XMM3: xx, w9, w8, w7 */
+                    :
+                    :
+                    : "memory");
+
+      R1(a, b, c, d, e, f, g, h, K[8], iw[2][0][0], iw[2][1][0]);
+      R1(d, a, b, c, h, e, f, g, K[9], iw[2][0][1], iw[2][1][1]);
+      R1(c, d, a, b, g, h, e, f, K[10], iw[2][0][2], iw[2][1][2]);
+      R1(b, c, d, a, f, g, h, e, K[11], iw[2][0][3], iw[2][1][3]);
+
+    #define VEC3_W(X0, X1, X2, X3, X4, X5) ({ \
+      asm volatile (/* Load (w[i - 16]) => XMM7 */ \
+                    "vpshufd $0xbf, "X0", %%ymm7;\n\t" \
+                    "vpalignr $12, %%ymm7, "X1", %%ymm7;\n\t" \
+                    /* w[i - 9] == X3 */ \
+                    /* XMM3 ^ XMM7 => XMM7 */ \
+                    "vpxor "X3", %%ymm7, %%ymm7;\n\t" \
+                    /* Load (w[i - 13]) => XMM6 */ \
+                    "vpshufd $0xbf, "X1", %%ymm6;\n\t" \
+                    "vpalignr $12, %%ymm6, "X2", %%ymm6;\n\t" \
+                    /* w[i - 3] == X5 */ \
+                    /* rol(XMM5, 15) ^ XMM7 => XMM7 */ \
+                    "vpslld $15, "X5", %%ymm10;\n\t" \
+                    "vpsrld $(32-15), "X5", %%ymm11;\n\t" \
+                    "vpxor %%ymm10, %%ymm11, %%ymm11;\n\t" \
+                    "vpxor %%ymm11, %%ymm7, %%ymm7;\n\t" \
+                    /* W1 in XMM12 */ \
+                    "vpshufd $0xbf, "X4", %%ymm12;\n\t" \
+                    "vpalignr $12, %%ymm12, "X5", %%ymm12;\n\t" \
+                    "vmovdqa %%ymm12, %[out1];\n\t" \
+                    /* rol(XMM6, 7) => XMM6 */ \
+                    "vpslld $7, %%ymm6, %%ymm8;\n\t" \
+                    "vpsrld $(32-7), %%ymm6, %%ymm6;\n\t" \
+                    "vpxor %%ymm8, %%ymm6, %%ymm6;\n\t" \
+                    /* w[i - 6] == XMM4 */ \
+                    /* XMM4 ^ XMM6 => XMM6 */ \
+                    "vpxor "X4", %%ymm6, %%ymm6;\n\t" \
+                    /* P1(XMM7) ^ XMM6 => XMM0 */ \
+                    "vpslld $15, %%ymm7, %%ymm8;\n\t" \
+                    "vpsrld $(32-15), %%ymm7, %%ymm9;\n\t" \
+                    "vpslld $23, %%ymm7, %%ymm10;\n\t" \
+                    "vpsrld $(32-23), %%ymm7, %%ymm11;\n\t" \
+                    "vpxor %%ymm7, %%ymm6, %%ymm6;\n\t" \
+                    "vpxor %%ymm9, %%ymm8, %%ymm8;\n\t" \
+                    "vpxor %%ymm11, %%ymm10, %%ymm10;\n\t" \
+                    "vpxor %%ymm10, %%ymm8, %%ymm8;\n\t" \
+                    "vpxor %%ymm8, %%ymm6, "X0";\n\t" \
+                    /* W1 ^ W2 => XMM6 */ \
+                    "vpxor "X0", %%ymm12, %%ymm6;\n\t" \
+                    "vmovdqa %%ymm6, %[out2];\n\t" \
+                    : [out2] "=m" (*xw[xwpos][1]), \
+                      [out1] "=m" (*xw[xwpos][0]) \
+                    : \
+                    : "memory"); xwpos++; })
+
+      xwpos = 0;
+
+      // 1
+      VEC3_W("%%ymm0", "%%ymm1", "%%ymm2", "%%ymm3", "%%ymm4", "%%ymm5");
+      R1(a, b, c, d, e, f, g, h, K[12], xw[0][0][0], xw[0][1][0]);
+      R1(d, a, b, c, h, e, f, g, K[13], xw[0][0][1], xw[0][1][1]);
+      R1(c, d, a, b, g, h, e, f, K[14], xw[0][0][2], xw[0][1][2]);
+
+      // 2
+      VEC3_W("%%ymm1", "%%ymm2", "%%ymm3", "%%ymm4", "%%ymm5", "%%ymm0");
+      R1(b, c, d, a, f, g, h, e, K[15], xw[1][0][0], xw[1][1][0]);
+      R2(a, b, c, d, e, f, g, h, K[16], xw[1][0][1], xw[1][1][1]);
+      R2(d, a, b, c, h, e, f, g, K[17], xw[1][0][2], xw[1][1][2]);
+
+      // 3
+      VEC3_W("%%ymm2", "%%ymm3", "%%ymm4", "%%ymm5", "%%ymm0", "%%ymm1");
+      R2(c, d, a, b, g, h, e, f, K[18], xw[2][0][0], xw[2][1][0]);
+      R2(b, c, d, a, f, g, h, e, K[19], xw[2][0][1], xw[2][1][1]);
+      R2(a, b, c, d, e, f, g, h, K[20], xw[2][0][2], xw[2][1][2]);
+
+      // 4
+      VEC3_W("%%ymm3", "%%ymm4", "%%ymm5", "%%ymm0", "%%ymm1", "%%ymm2");
+      R2(d, a, b, c, h, e, f, g, K[21], xw[3][0][0], xw[3][1][0]);
+      R2(c, d, a, b, g, h, e, f, K[22], xw[3][0][1], xw[3][1][1]);
+      R2(b, c, d, a, f, g, h, e, K[23], xw[3][0][2], xw[3][1][2]);
+
+      // 5
+      VEC3_W("%%ymm4", "%%ymm5", "%%ymm0", "%%ymm1", "%%ymm2", "%%ymm3");
+      R2(a, b, c, d, e, f, g, h, K[24], xw[4][0][0], xw[4][1][0]);
+      R2(d, a, b, c, h, e, f, g, K[25], xw[4][0][1], xw[4][1][1]);
+      R2(c, d, a, b, g, h, e, f, K[26], xw[4][0][2], xw[4][1][2]);
+
+      // 6
+      VEC3_W("%%ymm5", "%%ymm0", "%%ymm1", "%%ymm2", "%%ymm3", "%%ymm4");
+      R2(b, c, d, a, f, g, h, e, K[27], xw[5][0][0], xw[5][1][0]);
+      R2(a, b, c, d, e, f, g, h, K[28], xw[5][0][1], xw[5][1][1]);
+      R2(d, a, b, c, h, e, f, g, K[29], xw[5][0][2], xw[5][1][2]);
+
+      // 7
+      VEC3_W("%%ymm0", "%%ymm1", "%%ymm2", "%%ymm3", "%%ymm4", "%%ymm5");
+      R2(c, d, a, b, g, h, e, f, K[30], xw[6][0][0], xw[6][1][0]);
+      R2(b, c, d, a, f, g, h, e, K[31], xw[6][0][1], xw[6][1][1]);
+      R2(a, b, c, d, e, f, g, h, K[32], xw[6][0][2], xw[6][1][2]);
+
+      // 8
+      VEC3_W("%%ymm1", "%%ymm2", "%%ymm3", "%%ymm4", "%%ymm5", "%%ymm0");
+      R2(d, a, b, c, h, e, f, g, K[33], xw[7][0][0], xw[7][1][0]);
+      R2(c, d, a, b, g, h, e, f, K[34], xw[7][0][1], xw[7][1][1]);
+      R2(b, c, d, a, f, g, h, e, K[35], xw[7][0][2], xw[7][1][2]);
+
+      // 9
+      VEC3_W("%%ymm2", "%%ymm3", "%%ymm4", "%%ymm5", "%%ymm0", "%%ymm1");
+      R2(a, b, c, d, e, f, g, h, K[36], xw[8][0][0], xw[8][1][0]);
+      R2(d, a, b, c, h, e, f, g, K[37], xw[8][0][1], xw[8][1][1]);
+      R2(c, d, a, b, g, h, e, f, K[38], xw[8][0][2], xw[8][1][2]);
+
+      // 10
+      VEC3_W("%%ymm3", "%%ymm4", "%%ymm5", "%%ymm0", "%%ymm1", "%%ymm2");
+      R2(b, c, d, a, f, g, h, e, K[39], xw[9][0][0], xw[9][1][0]);
+      R2(a, b, c, d, e, f, g, h, K[40], xw[9][0][1], xw[9][1][1]);
+      R2(d, a, b, c, h, e, f, g, K[41], xw[9][0][2], xw[9][1][2]);
+
+      // 11
+      VEC3_W("%%ymm4", "%%ymm5", "%%ymm0", "%%ymm1", "%%ymm2", "%%ymm3");
+      R2(c, d, a, b, g, h, e, f, K[42], xw[10][0][0], xw[10][1][0]);
+      R2(b, c, d, a, f, g, h, e, K[43], xw[10][0][1], xw[10][1][1]);
+      R2(a, b, c, d, e, f, g, h, K[44], xw[10][0][2], xw[10][1][2]);
+
+      // 12
+      VEC3_W("%%ymm5", "%%ymm0", "%%ymm1", "%%ymm2", "%%ymm3", "%%ymm4");
+      R2(d, a, b, c, h, e, f, g, K[45], xw[11][0][0], xw[11][1][0]);
+      R2(c, d, a, b, g, h, e, f, K[46], xw[11][0][1], xw[11][1][1]);
+      R2(b, c, d, a, f, g, h, e, K[47], xw[11][0][2], xw[11][1][2]);
+
+      // 13
+      VEC3_W("%%ymm0", "%%ymm1", "%%ymm2", "%%ymm3", "%%ymm4", "%%ymm5");
+      R2(a, b, c, d, e, f, g, h, K[48], xw[12][0][0], xw[12][1][0]);
+      R2(d, a, b, c, h, e, f, g, K[49], xw[12][0][1], xw[12][1][1]);
+      R2(c, d, a, b, g, h, e, f, K[50], xw[12][0][2], xw[12][1][2]);
+
+      // 14
+      VEC3_W("%%ymm1", "%%ymm2", "%%ymm3", "%%ymm4", "%%ymm5", "%%ymm0");
+      R2(b, c, d, a, f, g, h, e, K[51], xw[13][0][0], xw[13][1][0]);
+      R2(a, b, c, d, e, f, g, h, K[52], xw[13][0][1], xw[13][1][1]);
+      R2(d, a, b, c, h, e, f, g, K[53], xw[13][0][2], xw[13][1][2]);
+
+      // 15
+      VEC3_W("%%ymm2", "%%ymm3", "%%ymm4", "%%ymm5", "%%ymm0", "%%ymm1");
+      R2(c, d, a, b, g, h, e, f, K[54], xw[14][0][0], xw[14][1][0]);
+      R2(b, c, d, a, f, g, h, e, K[55], xw[14][0][1], xw[14][1][1]);
+      R2(a, b, c, d, e, f, g, h, K[56], xw[14][0][2], xw[14][1][2]);
+
+      // 16
+      VEC3_W("%%ymm3", "%%ymm4", "%%ymm5", "%%ymm0", "%%ymm1", "%%ymm2");
+      R2(d, a, b, c, h, e, f, g, K[57], xw[15][0][0], xw[15][1][0]);
+      R2(c, d, a, b, g, h, e, f, K[58], xw[15][0][1], xw[15][1][1]);
+      R2(b, c, d, a, f, g, h, e, K[59], xw[15][0][2], xw[15][1][2]);
+
+      // 17
+      VEC3_W("%%ymm4", "%%ymm5", "%%ymm0", "%%ymm1", "%%ymm2", "%%ymm3");
+      R2(a, b, c, d, e, f, g, h, K[60], xw[16][0][0], xw[16][1][0]);
+      R2(d, a, b, c, h, e, f, g, K[61], xw[16][0][1], xw[16][1][1]);
+      R2(c, d, a, b, g, h, e, f, K[62], xw[16][0][2], xw[16][1][2]);
+
+      // 18
+      VEC3_W("%%ymm5", "%%ymm0", "%%ymm1", "%%ymm2", "%%ymm3", "%%ymm4");
+      R2(b, c, d, a, f, g, h, e, K[63], xw[17][0][0], xw[17][1][0]);
+
+      hd->h0 ^= a;
+      hd->h1 ^= b;
+      hd->h2 ^= c;
+      hd->h3 ^= d;
+      hd->h4 ^= e;
+      hd->h5 ^= f;
+      hd->h6 ^= g;
+      hd->h7 ^= h;
+
+      if (nblks >= 2)
+        {
+          nblks -= 2;
+
+          a = hd->h0;
+          b = hd->h1;
+          c = hd->h2;
+          d = hd->h3;
+          e = hd->h4;
+          f = hd->h5;
+          g = hd->h6;
+          h = hd->h7;
+
+          R1(a, b, c, d, e, f, g, h, K[0], iw[0][0][0+4], iw[0][1][0+4]);
+          R1(d, a, b, c, h, e, f, g, K[1], iw[0][0][1+4], iw[0][1][1+4]);
+          R1(c, d, a, b, g, h, e, f, K[2], iw[0][0][2+4], iw[0][1][2+4]);
+          R1(b, c, d, a, f, g, h, e, K[3], iw[0][0][3+4], iw[0][1][3+4]);
+
+          R1(a, b, c, d, e, f, g, h, K[4], iw[1][0][0+4], iw[1][1][0+4]);
+          R1(d, a, b, c, h, e, f, g, K[5], iw[1][0][1+4], iw[1][1][1+4]);
+          R1(c, d, a, b, g, h, e, f, K[6], iw[1][0][2+4], iw[1][1][2+4]);
+          R1(b, c, d, a, f, g, h, e, K[7], iw[1][0][3+4], iw[1][1][3+4]);
+
+          R1(a, b, c, d, e, f, g, h, K[8], iw[2][0][0+4], iw[2][1][0+4]);
+          R1(d, a, b, c, h, e, f, g, K[9], iw[2][0][1+4], iw[2][1][1+4]);
+          R1(c, d, a, b, g, h, e, f, K[10], iw[2][0][2+4], iw[2][1][2+4]);
+          R1(b, c, d, a, f, g, h, e, K[11], iw[2][0][3+4], iw[2][1][3+4]);
+
+          R1(a, b, c, d, e, f, g, h, K[12], xw[0][0][0+4], xw[0][1][0+4]);
+          R1(d, a, b, c, h, e, f, g, K[13], xw[0][0][1+4], xw[0][1][1+4]);
+          R1(c, d, a, b, g, h, e, f, K[14], xw[0][0][2+4], xw[0][1][2+4]);
+
+          R1(b, c, d, a, f, g, h, e, K[15], xw[1][0][0+4], xw[1][1][0+4]);
+          R2(a, b, c, d, e, f, g, h, K[16], xw[1][0][1+4], xw[1][1][1+4]);
+          R2(d, a, b, c, h, e, f, g, K[17], xw[1][0][2+4], xw[1][1][2+4]);
+
+          R2(c, d, a, b, g, h, e, f, K[18], xw[2][0][0+4], xw[2][1][0+4]);
+          R2(b, c, d, a, f, g, h, e, K[19], xw[2][0][1+4], xw[2][1][1+4]);
+          R2(a, b, c, d, e, f, g, h, K[20], xw[2][0][2+4], xw[2][1][2+4]);
+
+          R2(d, a, b, c, h, e, f, g, K[21], xw[3][0][0+4], xw[3][1][0+4]);
+          R2(c, d, a, b, g, h, e, f, K[22], xw[3][0][1+4], xw[3][1][1+4]);
+          R2(b, c, d, a, f, g, h, e, K[23], xw[3][0][2+4], xw[3][1][2+4]);
+
+          R2(a, b, c, d, e, f, g, h, K[24], xw[4][0][0+4], xw[4][1][0+4]);
+          R2(d, a, b, c, h, e, f, g, K[25], xw[4][0][1+4], xw[4][1][1+4]);
+          R2(c, d, a, b, g, h, e, f, K[26], xw[4][0][2+4], xw[4][1][2+4]);
+
+          R2(b, c, d, a, f, g, h, e, K[27], xw[5][0][0+4], xw[5][1][0+4]);
+          R2(a, b, c, d, e, f, g, h, K[28], xw[5][0][1+4], xw[5][1][1+4]);
+          R2(d, a, b, c, h, e, f, g, K[29], xw[5][0][2+4], xw[5][1][2+4]);
+
+          R2(c, d, a, b, g, h, e, f, K[30], xw[6][0][0+4], xw[6][1][0+4]);
+          R2(b, c, d, a, f, g, h, e, K[31], xw[6][0][1+4], xw[6][1][1+4]);
+          R2(a, b, c, d, e, f, g, h, K[32], xw[6][0][2+4], xw[6][1][2+4]);
+
+          R2(d, a, b, c, h, e, f, g, K[33], xw[7][0][0+4], xw[7][1][0+4]);
+          R2(c, d, a, b, g, h, e, f, K[34], xw[7][0][1+4], xw[7][1][1+4]);
+          R2(b, c, d, a, f, g, h, e, K[35], xw[7][0][2+4], xw[7][1][2+4]);
+
+          R2(a, b, c, d, e, f, g, h, K[36], xw[8][0][0+4], xw[8][1][0+4]);
+          R2(d, a, b, c, h, e, f, g, K[37], xw[8][0][1+4], xw[8][1][1+4]);
+          R2(c, d, a, b, g, h, e, f, K[38], xw[8][0][2+4], xw[8][1][2+4]);
+
+          R2(b, c, d, a, f, g, h, e, K[39], xw[9][0][0+4], xw[9][1][0+4]);
+          R2(a, b, c, d, e, f, g, h, K[40], xw[9][0][1+4], xw[9][1][1+4]);
+          R2(d, a, b, c, h, e, f, g, K[41], xw[9][0][2+4], xw[9][1][2+4]);
+
+          R2(c, d, a, b, g, h, e, f, K[42], xw[10][0][0+4], xw[10][1][0+4]);
+          R2(b, c, d, a, f, g, h, e, K[43], xw[10][0][1+4], xw[10][1][1+4]);
+          R2(a, b, c, d, e, f, g, h, K[44], xw[10][0][2+4], xw[10][1][2+4]);
+
+          R2(d, a, b, c, h, e, f, g, K[45], xw[11][0][0+4], xw[11][1][0+4]);
+          R2(c, d, a, b, g, h, e, f, K[46], xw[11][0][1+4], xw[11][1][1+4]);
+          R2(b, c, d, a, f, g, h, e, K[47], xw[11][0][2+4], xw[11][1][2+4]);
+
+          R2(a, b, c, d, e, f, g, h, K[48], xw[12][0][0+4], xw[12][1][0+4]);
+          R2(d, a, b, c, h, e, f, g, K[49], xw[12][0][1+4], xw[12][1][1+4]);
+          R2(c, d, a, b, g, h, e, f, K[50], xw[12][0][2+4], xw[12][1][2+4]);
+
+          R2(b, c, d, a, f, g, h, e, K[51], xw[13][0][0+4], xw[13][1][0+4]);
+          R2(a, b, c, d, e, f, g, h, K[52], xw[13][0][1+4], xw[13][1][1+4]);
+          R2(d, a, b, c, h, e, f, g, K[53], xw[13][0][2+4], xw[13][1][2+4]);
+
+          R2(c, d, a, b, g, h, e, f, K[54], xw[14][0][0+4], xw[14][1][0+4]);
+          R2(b, c, d, a, f, g, h, e, K[55], xw[14][0][1+4], xw[14][1][1+4]);
+          R2(a, b, c, d, e, f, g, h, K[56], xw[14][0][2+4], xw[14][1][2+4]);
+
+          R2(d, a, b, c, h, e, f, g, K[57], xw[15][0][0+4], xw[15][1][0+4]);
+          R2(c, d, a, b, g, h, e, f, K[58], xw[15][0][1+4], xw[15][1][1+4]);
+          R2(b, c, d, a, f, g, h, e, K[59], xw[15][0][2+4], xw[15][1][2+4]);
+
+          R2(a, b, c, d, e, f, g, h, K[60], xw[16][0][0+4], xw[16][1][0+4]);
+          R2(d, a, b, c, h, e, f, g, K[61], xw[16][0][1+4], xw[16][1][1+4]);
+          R2(c, d, a, b, g, h, e, f, K[62], xw[16][0][2+4], xw[16][1][2+4]);
+
+          R2(b, c, d, a, f, g, h, e, K[63], xw[17][0][0+4], xw[17][1][0+4]);
+
+          hd->h0 ^= a;
+          hd->h1 ^= b;
+          hd->h2 ^= c;
+          hd->h3 ^= d;
+          hd->h4 ^= e;
+          hd->h5 ^= f;
+          hd->h6 ^= g;
+          hd->h7 ^= h;
+        }
+      else
+        {
+          --nblks;
+        }
+    }
+
+  asm volatile ("vzeroall;\n\t":::"memory");
+
+  return /*burn_stack*/ 16*4+sizeof(vw1w2)+sizeof(vw1)+32;
+}
+#undef P0
+#undef P1
+#undef R
+#undef R1
+#undef R2
+
+#endif
 
 /*
    The routine finally terminates the computation and returns the
