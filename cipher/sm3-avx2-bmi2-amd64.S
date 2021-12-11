@@ -119,14 +119,13 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
 
 /* Register macros */
 
-#define RSTATE    %rdi
-#define RDATA     %rsi
+#define RSTATE %rdi
+#define RDATA  %rsi
+#define RNBLKS %rdx
 
 #define t0 %eax
 #define t1 %ebx
 #define t2 %ecx
-#define t3 %edx
-#define t4 %ebp
 
 #define a %r8d
 #define b %r9d
@@ -217,7 +216,6 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
         andl z, o; \
         xorl t, o;
 
-
 #define R(i, data_idx, a, b, c, d, e, f, g, h, round, widx, wtype) \
         /* rol(a, 12) => t0 */ \
           roll3(12, a, t0); \
@@ -233,11 +231,11 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
         /* w1w2 + d => d */ \
           addl wtype##_W1W2_ADDR_##data_idx(round, widx), d; \
         /* FF##i(a,b,c) => t1 */ \
-          FF##i(a, b, c, t1, t4); \
+          FF##i(a, b, c, t1, t2); \
         /* d + t1 => d */ \
           addl2(t1, d); \
         /* GG#i(e,f,g) => t2 */ \
-          GG##i(e, f, g, t2, t3); \
+          GG##i(e, f, g, t2, t1); \
         /* h + t2 => h */ \
           addl2(t2, h); \
         /* rol (f, 19) => f */ \
@@ -284,6 +282,38 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
 #define XW_W1_ADDR_1(round, widx)   XW_W_ADDR(round, widx, 16)
 #define XW_W1W2_ADDR_1(round, widx) XW_W_ADDR(round, widx, 48)
 
+/* Double block loading. */
+#define LOAD_W_YMM_1() \
+        vmovdqu 0*32(RDATA), W0; \
+        vmovdqu 1*32(RDATA), W1; \
+        vmovdqu 2*32(RDATA), W2; \
+        vmovdqu 3*32(RDATA), W3; \
+        vpshufb YBSWAP_REG, W0, W0; \
+        vpshufb YBSWAP_REG, W1, W1; \
+        vpshufb YBSWAP_REG, W2, W2; \
+        vpshufb YBSWAP_REG, W3, W3; \
+        vperm2i128 $0x20, W2, W0, YTMP0; \
+        vperm2i128 $0x31, W2, W0, YTMP1; \
+        vperm2i128 $0x20, W3, W1, YTMP2; \
+        vperm2i128 $0x31, W3, W1, YTMP3; \
+        vpxor YTMP0, YTMP1, YTMP4; \
+        vmovdqa YTMP0, IW_W1_ADDR_0(0, 0); \
+        vmovdqa YTMP4, IW_W1W2_ADDR_0(0, 0);
+
+#define LOAD_W_YMM_2() \
+        vpxor YTMP1, YTMP2, YTMP5; \
+        vpxor YTMP2, YTMP3, YTMP6; \
+        vmovdqa YTMP1, IW_W1_ADDR_0(4, 0); \
+        vmovdqa YTMP5, IW_W1W2_ADDR_0(4, 0); \
+        vpshufd $0b00000000, YTMP0, W0; \
+        vpshufd $0b11111001, YTMP0, W1; \
+        vmovdqa YTMP1, W2; \
+        vmovdqa YTMP2, IW_W1_ADDR_0(8, 0); \
+        vmovdqa YTMP6, IW_W1W2_ADDR_0(8, 0); \
+        vpalignr $12, YTMP1, YTMP2, W3; \
+        vpalignr $8, YTMP2, YTMP3, W4; \
+        vpshufd $0b11111001, YTMP3, W5;
+
 /* Single block loading. */
 #define LOAD_W_XMM_1() \
         vmovdqu 0*16(RDATA), XTMP0; \
@@ -298,51 +328,7 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
         vmovdqa XTMP0, IW_W1_ADDR_0(0, 0); \
         vmovdqa XTMP4, IW_W1W2_ADDR_0(0, 0);
 
-#define LOAD_W_XMM_2() \
-        vpxor XTMP1, XTMP2, XTMP5; \
-        vpxor XTMP2, XTMP3, XTMP6; \
-        vmovdqa XTMP1, IW_W1_ADDR_0(4, 0); \
-        vmovdqa XTMP5, IW_W1W2_ADDR_0(4, 0); \
-        vpshufd $0b00000000, YTMP0, W0; \
-        vpshufd $0b11111001, YTMP0, W1; \
-        vmovdqa YTMP1, W2; \
-        vmovdqa XTMP2, IW_W1_ADDR_0(8, 0); \
-        vmovdqa XTMP6, IW_W1W2_ADDR_0(8, 0); \
-        vpalignr $12, YTMP1, YTMP2, W3; \
-        vpalignr $8, YTMP2, YTMP3, W4; \
-        vpshufd $0b11111001, YTMP3, W5;
-
-/* Double block loading. */
-#define LOAD_W_YMM_1() \
-        vmovdqu 0*32(RDATA), YTMP0; \
-        vmovdqu 1*32(RDATA), YTMP1; \
-        vmovdqu 2*32(RDATA), YTMP2; \
-        vmovdqu 3*32(RDATA), YTMP3; \
-        vpshufb YBSWAP_REG, YTMP0, YTMP0; \
-        vpshufb YBSWAP_REG, YTMP1, YTMP1;
-
-#define LOAD_W_YMM_2() \
-        vpshufb YBSWAP_REG, YTMP2, YTMP2; \
-        vpshufb YBSWAP_REG, YTMP3, YTMP3; \
-        vpxor YTMP0, YTMP1, YTMP4; \
-        vmovdqa YTMP0, IW_W1_ADDR_0(0, 0); \
-        vmovdqa YTMP4, IW_W1W2_ADDR_0(0, 0); \
-        vpxor YTMP1, YTMP2, YTMP5; \
-        vpxor YTMP2, YTMP3, YTMP6;
-
-#define LOAD_W_YMM_3() \
-        vmovdqa YTMP1, IW_W1_ADDR_0(4, 0); \
-        vmovdqa YTMP5, IW_W1W2_ADDR_0(4, 0); \
-        vpshufd $0b00000000, YTMP0, W0; \
-        vpshufd $0b11111001, YTMP0, W1; \
-        vmovdqa YTMP1, W2;
-
-#define LOAD_W_YMM_4() \
-        vmovdqa YTMP2, IW_W1_ADDR_0(8, 0); \
-        vmovdqa YTMP6, IW_W1W2_ADDR_0(8, 0); \
-        vpalignr $12, YTMP1, YTMP2, W3; \
-        vpalignr $8, YTMP2, YTMP3, W4; \
-        vpshufd $0b11111001, YTMP3, W5;
+#define LOAD_W_XMM_2() LOAD_W_YMM_2()
 
 /* Message scheduling. Note: 6 words per 256-bit YMM register. */
 #define SCHED_W_0(round, w0, w1, w2, w3, w4, w5) \
@@ -444,8 +430,6 @@ _gcry_sm3_transform_amd64_avx2:
 
   pushq %rbx;
   CFI_PUSH(%rbx);
-  pushq %rbp;
-  CFI_PUSH(%rbp);
   pushq %r12;
   CFI_PUSH(%r12);
   pushq %r13;
@@ -455,18 +439,19 @@ _gcry_sm3_transform_amd64_avx2:
   pushq %r15;
   CFI_PUSH(%r15);
 
-  movq %rsp, %r8;
-  CFI_DEF_CFA_REGISTER(%r8);
+  movq %rdx, RNBLKS;
+
+  movq %rsp, %rbx;
+  CFI_DEF_CFA_REGISTER(%rbx);
 
   subq $STACK_SIZE, %rsp;
   andq $(~31), %rsp;
-  movq %rdx, STACK_NBLKS(%rsp);
 
-  movq %r8, %rax;
+  movq %rbx, %rax;
   subq %rsp, %rax;
   movq %rax, STACK_BURN(%rsp);
-  movq %r8, STACK_OLDSTACK(%rsp);
-  CFI_CFA_ON_STACK(STACK_OLDSTACK, 6 * 8);
+  movq %rbx, STACK_OLDSTACK(%rsp);
+  CFI_CFA_ON_STACK(STACK_OLDSTACK, 5 * 8);
 
   vbroadcasti128 .Lbe32mask rRIP, YBSWAP_REG;
 
@@ -479,16 +464,31 @@ _gcry_sm3_transform_amd64_avx2:
   movl state_h5(RSTATE), f;
   movl state_h6(RSTATE), g;
   movl state_h7(RSTATE), h;
+  jmp .Loop;
+
+.align 8
+.Lload_single_block:
+  LOAD_W_XMM_1();
+  leaq 64(RDATA), RDATA;
+  jmp .Loop_body;
 
 .align 8
 .Loop:
+  cmpq $2, RNBLKS;
+  jae .Lload_double_block;
+  cmpq $1, RNBLKS;
+  jae .Lload_single_block;
+  jmp .Lend;
+
+.align 8
+.Lload_double_block:
   /* Load data[0..15]. */
-  LOAD_W_XMM_1();
+  LOAD_W_YMM_1();
+  leaq 2*64(RDATA), RDATA;
 
-  leaq 64(RDATA), RDATA;
-
+.Loop_body:
   /* Transform 0-3 + Load data[32-47]. */
-  R1(0, a, b, c, d, e, f, g, h, 0, 0, IW); LOAD_W_XMM_2();
+  R1(0, a, b, c, d, e, f, g, h, 0, 0, IW); LOAD_W_YMM_2();
   R1(0, d, a, b, c, h, e, f, g, 1, 1, IW);
   R1(0, c, d, a, b, g, h, e, f, 2, 2, IW);
   R1(0, b, c, d, a, f, g, h, e, 3, 3, IW);
@@ -586,9 +586,9 @@ _gcry_sm3_transform_amd64_avx2:
   R2(0, b, c, d, a, f, g, h, e, 59, 2, XW); SCHED_W_2_p3(60, W4, W5, W0, W1, W2, W3);
 
   /* Transform 60-62 + Precalc 63-65 */
-  R2(0, a, b, c, d, e, f, g, h, 60, 0, XW); /*SCHED_W_0_p3(63, W5, W0, W1, W2, W3, W4);*/
-  R2(0, d, a, b, c, h, e, f, g, 61, 1, XW); /*SCHED_W_1_p3(63, W5, W0, W1, W2, W3, W4);*/
-  R2(0, c, d, a, b, g, h, e, f, 62, 2, XW); /*SCHED_W_2_p3(63, W5, W0, W1, W2, W3, W4);*/
+  R2(0, a, b, c, d, e, f, g, h, 60, 0, XW);
+  R2(0, d, a, b, c, h, e, f, g, 61, 1, XW);
+  R2(0, c, d, a, b, g, h, e, f, 62, 2, XW);
 
   /* Transform 63 */
   R2(0, b, c, d, a, f, g, h, e, 63, 0, XW);
@@ -598,25 +598,151 @@ _gcry_sm3_transform_amd64_avx2:
   xorl state_h1(RSTATE), b;
   xorl state_h2(RSTATE), c;
   xorl state_h3(RSTATE), d;
-  xorl state_h4(RSTATE), e;
-  xorl state_h5(RSTATE), f;
-  xorl state_h6(RSTATE), g;
-  xorl state_h7(RSTATE), h;
-
   movl a, state_h0(RSTATE);
   movl b, state_h1(RSTATE);
   movl c, state_h2(RSTATE);
   movl d, state_h3(RSTATE);
+  xorl state_h4(RSTATE), e;
+  xorl state_h5(RSTATE), f;
+  xorl state_h6(RSTATE), g;
+  xorl state_h7(RSTATE), h;
   movl e, state_h4(RSTATE);
   movl f, state_h5(RSTATE);
   movl g, state_h6(RSTATE);
   movl h, state_h7(RSTATE);
 
-  decq STACK_NBLKS(%rsp);
-  jnz .Loop;
+  cmpq $1, RNBLKS;
+  jbe .Lend;
+  subq $2, RNBLKS;
+
+  /* Transform 0-3 + Load data[32-47]. */
+  R1(1, a, b, c, d, e, f, g, h, 0, 0, IW);
+  R1(1, d, a, b, c, h, e, f, g, 1, 1, IW);
+  R1(1, c, d, a, b, g, h, e, f, 2, 2, IW);
+  R1(1, b, c, d, a, f, g, h, e, 3, 3, IW);
+
+  /* Transform 4-7 + Load data[48-63]. */
+  R1(1, a, b, c, d, e, f, g, h, 4, 0, IW);
+  R1(1, d, a, b, c, h, e, f, g, 5, 1, IW);
+  R1(1, c, d, a, b, g, h, e, f, 6, 2, IW);
+  R1(1, b, c, d, a, f, g, h, e, 7, 3, IW);
+
+  /* Transform 8-11 + Precalc 12-14. */
+  R1(1, a, b, c, d, e, f, g, h, 8, 0, IW);
+  R1(1, d, a, b, c, h, e, f, g, 9, 1, IW);
+  R1(1, c, d, a, b, g, h, e, f, 10, 2, IW);
+  R1(1, b, c, d, a, f, g, h, e, 11, 3, IW);
+
+  /* Transform 12-14 + Precalc 15-17 */
+  R1(1, a, b, c, d, e, f, g, h, 12, 0, XW);
+  R1(1, d, a, b, c, h, e, f, g, 13, 1, XW);
+  R1(1, c, d, a, b, g, h, e, f, 14, 2, XW);
+
+  /* Transform 15-17 + Precalc 18-20 */
+  R1(1, b, c, d, a, f, g, h, e, 15, 0, XW);
+  R2(1, a, b, c, d, e, f, g, h, 16, 1, XW);
+  R2(1, d, a, b, c, h, e, f, g, 17, 2, XW);
+
+  /* Transform 18-20 + Precalc 21-23 */
+  R2(1, c, d, a, b, g, h, e, f, 18, 0, XW);
+  R2(1, b, c, d, a, f, g, h, e, 19, 1, XW);
+  R2(1, a, b, c, d, e, f, g, h, 20, 2, XW);
+
+  /* Transform 21-23 + Precalc 24-26 */
+  R2(1, d, a, b, c, h, e, f, g, 21, 0, XW);
+  R2(1, c, d, a, b, g, h, e, f, 22, 1, XW);
+  R2(1, b, c, d, a, f, g, h, e, 23, 2, XW);
+
+  /* Transform 24-26 + Precalc 27-29 */
+  R2(1, a, b, c, d, e, f, g, h, 24, 0, XW);
+  R2(1, d, a, b, c, h, e, f, g, 25, 1, XW);
+  R2(1, c, d, a, b, g, h, e, f, 26, 2, XW);
+
+  /* Transform 27-29 + Precalc 30-32 */
+  R2(1, b, c, d, a, f, g, h, e, 27, 0, XW);
+  R2(1, a, b, c, d, e, f, g, h, 28, 1, XW);
+  R2(1, d, a, b, c, h, e, f, g, 29, 2, XW);
+
+  /* Transform 30-32 + Precalc 33-35 */
+  R2(1, c, d, a, b, g, h, e, f, 30, 0, XW);
+  R2(1, b, c, d, a, f, g, h, e, 31, 1, XW);
+  R2(1, a, b, c, d, e, f, g, h, 32, 2, XW);
+
+  /* Transform 33-35 + Precalc 36-38 */
+  R2(1, d, a, b, c, h, e, f, g, 33, 0, XW);
+  R2(1, c, d, a, b, g, h, e, f, 34, 1, XW);
+  R2(1, b, c, d, a, f, g, h, e, 35, 2, XW);
+
+  /* Transform 36-38 + Precalc 39-41 */
+  R2(1, a, b, c, d, e, f, g, h, 36, 0, XW);
+  R2(1, d, a, b, c, h, e, f, g, 37, 1, XW);
+  R2(1, c, d, a, b, g, h, e, f, 38, 2, XW);
+
+  /* Transform 39-41 + Precalc 42-44 */
+  R2(1, b, c, d, a, f, g, h, e, 39, 0, XW);
+  R2(1, a, b, c, d, e, f, g, h, 40, 1, XW);
+  R2(1, d, a, b, c, h, e, f, g, 41, 2, XW);
+
+  /* Transform 42-44 + Precalc 45-47 */
+  R2(1, c, d, a, b, g, h, e, f, 42, 0, XW);
+  R2(1, b, c, d, a, f, g, h, e, 43, 1, XW);
+  R2(1, a, b, c, d, e, f, g, h, 44, 2, XW);
+
+  /* Transform 45-47 + Precalc 48-50 */
+  R2(1, d, a, b, c, h, e, f, g, 45, 0, XW);
+  R2(1, c, d, a, b, g, h, e, f, 46, 1, XW);
+  R2(1, b, c, d, a, f, g, h, e, 47, 2, XW);
+
+  /* Transform 48-50 + Precalc 51-53 */
+  R2(1, a, b, c, d, e, f, g, h, 48, 0, XW);
+  R2(1, d, a, b, c, h, e, f, g, 49, 1, XW);
+  R2(1, c, d, a, b, g, h, e, f, 50, 2, XW);
+
+  /* Transform 51-53 + Precalc 54-56 */
+  R2(1, b, c, d, a, f, g, h, e, 51, 0, XW);
+  R2(1, a, b, c, d, e, f, g, h, 52, 1, XW);
+  R2(1, d, a, b, c, h, e, f, g, 53, 2, XW);
+
+  /* Transform 54-56 + Precalc 57-59 */
+  R2(1, c, d, a, b, g, h, e, f, 54, 0, XW);
+  R2(1, b, c, d, a, f, g, h, e, 55, 1, XW);
+  R2(1, a, b, c, d, e, f, g, h, 56, 2, XW);
+
+  /* Transform 57-59 + Precalc 60-62 */
+  R2(1, d, a, b, c, h, e, f, g, 57, 0, XW);
+  R2(1, c, d, a, b, g, h, e, f, 58, 1, XW);
+  R2(1, b, c, d, a, f, g, h, e, 59, 2, XW);
+
+  /* Transform 60-62 + Precalc 63-65 */
+  R2(1, a, b, c, d, e, f, g, h, 60, 0, XW);
+  R2(1, d, a, b, c, h, e, f, g, 61, 1, XW);
+  R2(1, c, d, a, b, g, h, e, f, 62, 2, XW);
+
+  /* Transform 63 */
+  R2(1, b, c, d, a, f, g, h, e, 63, 0, XW);
+
+  /* Update the chaining variables. */
+  xorl state_h0(RSTATE), a;
+  xorl state_h1(RSTATE), b;
+  xorl state_h2(RSTATE), c;
+  xorl state_h3(RSTATE), d;
+  movl a, state_h0(RSTATE);
+  movl b, state_h1(RSTATE);
+  movl c, state_h2(RSTATE);
+  movl d, state_h3(RSTATE);
+  xorl state_h4(RSTATE), e;
+  xorl state_h5(RSTATE), f;
+  xorl state_h6(RSTATE), g;
+  xorl state_h7(RSTATE), h;
+  movl e, state_h4(RSTATE);
+  movl f, state_h5(RSTATE);
+  movl g, state_h6(RSTATE);
+  movl h, state_h7(RSTATE);
+
+  jmp .Loop;
 
 .align 8
-end:
+.Lend:
   vzeroall;
 
   movq STACK_BURN(%rsp), %rax; /* stack burn depth */
@@ -631,8 +757,6 @@ end:
   CFI_POP(%r13);
   popq %r12;
   CFI_POP(%r12);
-  popq %rbp;
-  CFI_POP(%rbp);
   popq %rbx;
   CFI_POP(%rbx);
 
