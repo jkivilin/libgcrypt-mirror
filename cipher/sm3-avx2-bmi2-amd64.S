@@ -143,6 +143,11 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
 #define W4 %ymm4
 #define W5 %ymm5
 
+#define XE %xmm0
+#define XF %xmm1
+#define XG %xmm2
+#define XH %xmm3
+
 #define YTMP0 %ymm6
 #define YTMP1 %ymm7
 #define YTMP2 %ymm8
@@ -183,9 +188,9 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
 
 /* Instruction helpers. */
 
-#define roll3(v, src, dst) \
+#define roll3(n, src, dst) \
         movl src, dst; \
-        roll $(v), dst;
+        roll $(n), dst;
 
 #define addl2(a, out) \
         leal (a, out), out;
@@ -219,8 +224,8 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
 #define R(i, data_idx, a, b, c, d, e, f, g, h, round, widx, wtype) \
         /* rol(a, 12) => t0 */ \
           roll3(12, a, t0); \
-        /* rol (t0 + e + t), 7) => t1 */ \
-          leal K##round(t0, e, 1), t1; \
+        /* rol (t0 + e + K), 7) => t1 */ \
+          leal K##round(t0, e), t1; \
           roll $7, t1; \
         /* h + w1 => h */ \
           addl wtype##_W1_ADDR_##data_idx(round, widx), h; \
@@ -255,6 +260,63 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
 
 #define R2(data_idx, a, b, c, d, e, f, g, h, round, widx, wtype) \
         R(2, data_idx, a, b, c, d, e, f, g, h, round, widx, wtype)
+
+#define rol_xmm(n, src, dst, tmp) \
+        vpslld $(n), src, tmp; \
+        vpsrld $(32- (n)), src, dst; \
+        vpor tmp, dst, dst;
+
+#define GG1X(x, y, z, o, t) \
+        vpxor x, y, o; \
+        vpxor z, o, o;
+
+#define GG2X(x, y, z, o, t) \
+        vpandn z, x, o; \
+        vpand y, x, t; \
+        vpaddd t, o, o;
+
+#define RX(i, data_idx, a, b, c, d, xe, xf, xg, xh, round, widx, wtype) \
+          vmovd xe, t1; \
+        /* rol(a, 12) => t0 */ \
+          roll3(12, a, t0); \
+        /* rol (t0 + xe + K), 7) => t1 && XTMP8 */ \
+          leal K##round(t0, t1), t1; \
+          roll $7, t1; \
+          movd t1, XTMP8; \
+        /* xh + w1 => xh */ \
+          vmovd wtype##_W1_ADDR_##data_idx(round, widx), XTMP7; \
+          vpaddd XTMP7, xh, xh; \
+        /* xh + XTMP8 => xh */ \
+          vpaddd XTMP8, xh, xh; \
+        /* t1 ^ t0 => t0 */ \
+          xorl t1, t0; \
+        /* w1w2 + d => d */ \
+          addl wtype##_W1W2_ADDR_##data_idx(round, widx), d; \
+        /* FF##i(a,b,c) => t1 */ \
+          FF##i(a, b, c, t1, t2); \
+        /* d + t1 => d */ \
+          addl2(t1, d); \
+        /* GG#i(xe,xf,xg) => XTMP7 */ \
+          GG##i##X(xe, xf, xg, XTMP7, XTMP8); \
+        /* xh + t2 => xh */ \
+          vpaddd XTMP7, xh, xh; \
+        /* rol (f, 19) => f */ \
+          rol_xmm(19, xf, xf, XTMP8); \
+        /* d + t0 => d */ \
+          addl2(t0, d); \
+        /* rol (b, 9) => b */ \
+          roll $9, b; \
+        /* P0(xh) => xh */ \
+          rol_xmm(9, xh, XTMP6, XTMP8); \
+          rol_xmm(17, xh, XTMP7, XTMP8); \
+          vpxor XTMP6, xh, xh; \
+          vpxor XTMP7, xh, xh;
+
+#define R1X(data_idx, a, b, c, d, xe, xf, xg, xh, round, widx, wtype) \
+        RX(1, data_idx, a, b, c, d, xe, xf, xg, xh, round, widx, wtype)
+
+#define R2X(data_idx, a, b, c, d, xe, xf, xg, xh, round, widx, wtype) \
+        RX(2, data_idx, a, b, c, d, xe, xf, xg, xh, round, widx, wtype)
 
 /* Input expansion macros. */
 
@@ -615,111 +677,116 @@ _gcry_sm3_transform_amd64_avx2:
   jbe .Lend;
   subq $2, RNBLKS;
 
+  vmovd state_h4(RSTATE), XE;
+  vmovd state_h5(RSTATE), XF;
+  vmovd state_h6(RSTATE), XG;
+  vmovd state_h7(RSTATE), XH;
+
   /* Transform 0-3 + Load data[32-47]. */
-  R1(1, a, b, c, d, e, f, g, h, 0, 0, IW);
-  R1(1, d, a, b, c, h, e, f, g, 1, 1, IW);
-  R1(1, c, d, a, b, g, h, e, f, 2, 2, IW);
-  R1(1, b, c, d, a, f, g, h, e, 3, 3, IW);
+  R1X(1, a, b, c, d, XE, XF, XG, XH, 0, 0, IW);
+  R1X(1, d, a, b, c, XH, XE, XF, XG, 1, 1, IW);
+  R1X(1, c, d, a, b, XG, XH, XE, XF, 2, 2, IW);
+  R1X(1, b, c, d, a, XF, XG, XH, XE, 3, 3, IW);
 
   /* Transform 4-7 + Load data[48-63]. */
-  R1(1, a, b, c, d, e, f, g, h, 4, 0, IW);
-  R1(1, d, a, b, c, h, e, f, g, 5, 1, IW);
-  R1(1, c, d, a, b, g, h, e, f, 6, 2, IW);
-  R1(1, b, c, d, a, f, g, h, e, 7, 3, IW);
+  R1X(1, a, b, c, d, XE, XF, XG, XH, 4, 0, IW);
+  R1X(1, d, a, b, c, XH, XE, XF, XG, 5, 1, IW);
+  R1X(1, c, d, a, b, XG, XH, XE, XF, 6, 2, IW);
+  R1X(1, b, c, d, a, XF, XG, XH, XE, 7, 3, IW);
 
   /* Transform 8-11 + Precalc 12-14. */
-  R1(1, a, b, c, d, e, f, g, h, 8, 0, IW);
-  R1(1, d, a, b, c, h, e, f, g, 9, 1, IW);
-  R1(1, c, d, a, b, g, h, e, f, 10, 2, IW);
-  R1(1, b, c, d, a, f, g, h, e, 11, 3, IW);
+  R1X(1, a, b, c, d, XE, XF, XG, XH, 8, 0, IW);
+  R1X(1, d, a, b, c, XH, XE, XF, XG, 9, 1, IW);
+  R1X(1, c, d, a, b, XG, XH, XE, XF, 10, 2, IW);
+  R1X(1, b, c, d, a, XF, XG, XH, XE, 11, 3, IW);
 
   /* Transform 12-14 + Precalc 15-17 */
-  R1(1, a, b, c, d, e, f, g, h, 12, 0, XW);
-  R1(1, d, a, b, c, h, e, f, g, 13, 1, XW);
-  R1(1, c, d, a, b, g, h, e, f, 14, 2, XW);
+  R1X(1, a, b, c, d, XE, XF, XG, XH, 12, 0, XW);
+  R1X(1, d, a, b, c, XH, XE, XF, XG, 13, 1, XW);
+  R1X(1, c, d, a, b, XG, XH, XE, XF, 14, 2, XW);
 
   /* Transform 15-17 + Precalc 18-20 */
-  R1(1, b, c, d, a, f, g, h, e, 15, 0, XW);
-  R2(1, a, b, c, d, e, f, g, h, 16, 1, XW);
-  R2(1, d, a, b, c, h, e, f, g, 17, 2, XW);
+  R1X(1, b, c, d, a, XF, XG, XH, XE, 15, 0, XW);
+  R2X(1, a, b, c, d, XE, XF, XG, XH, 16, 1, XW);
+  R2X(1, d, a, b, c, XH, XE, XF, XG, 17, 2, XW);
 
   /* Transform 18-20 + Precalc 21-23 */
-  R2(1, c, d, a, b, g, h, e, f, 18, 0, XW);
-  R2(1, b, c, d, a, f, g, h, e, 19, 1, XW);
-  R2(1, a, b, c, d, e, f, g, h, 20, 2, XW);
+  R2X(1, c, d, a, b, XG, XH, XE, XF, 18, 0, XW);
+  R2X(1, b, c, d, a, XF, XG, XH, XE, 19, 1, XW);
+  R2X(1, a, b, c, d, XE, XF, XG, XH, 20, 2, XW);
 
   /* Transform 21-23 + Precalc 24-26 */
-  R2(1, d, a, b, c, h, e, f, g, 21, 0, XW);
-  R2(1, c, d, a, b, g, h, e, f, 22, 1, XW);
-  R2(1, b, c, d, a, f, g, h, e, 23, 2, XW);
+  R2X(1, d, a, b, c, XH, XE, XF, XG, 21, 0, XW);
+  R2X(1, c, d, a, b, XG, XH, XE, XF, 22, 1, XW);
+  R2X(1, b, c, d, a, XF, XG, XH, XE, 23, 2, XW);
 
   /* Transform 24-26 + Precalc 27-29 */
-  R2(1, a, b, c, d, e, f, g, h, 24, 0, XW);
-  R2(1, d, a, b, c, h, e, f, g, 25, 1, XW);
-  R2(1, c, d, a, b, g, h, e, f, 26, 2, XW);
+  R2X(1, a, b, c, d, XE, XF, XG, XH, 24, 0, XW);
+  R2X(1, d, a, b, c, XH, XE, XF, XG, 25, 1, XW);
+  R2X(1, c, d, a, b, XG, XH, XE, XF, 26, 2, XW);
 
   /* Transform 27-29 + Precalc 30-32 */
-  R2(1, b, c, d, a, f, g, h, e, 27, 0, XW);
-  R2(1, a, b, c, d, e, f, g, h, 28, 1, XW);
-  R2(1, d, a, b, c, h, e, f, g, 29, 2, XW);
+  R2X(1, b, c, d, a, XF, XG, XH, XE, 27, 0, XW);
+  R2X(1, a, b, c, d, XE, XF, XG, XH, 28, 1, XW);
+  R2X(1, d, a, b, c, XH, XE, XF, XG, 29, 2, XW);
 
   /* Transform 30-32 + Precalc 33-35 */
-  R2(1, c, d, a, b, g, h, e, f, 30, 0, XW);
-  R2(1, b, c, d, a, f, g, h, e, 31, 1, XW);
-  R2(1, a, b, c, d, e, f, g, h, 32, 2, XW);
+  R2X(1, c, d, a, b, XG, XH, XE, XF, 30, 0, XW);
+  R2X(1, b, c, d, a, XF, XG, XH, XE, 31, 1, XW);
+  R2X(1, a, b, c, d, XE, XF, XG, XH, 32, 2, XW);
 
   /* Transform 33-35 + Precalc 36-38 */
-  R2(1, d, a, b, c, h, e, f, g, 33, 0, XW);
-  R2(1, c, d, a, b, g, h, e, f, 34, 1, XW);
-  R2(1, b, c, d, a, f, g, h, e, 35, 2, XW);
+  R2X(1, d, a, b, c, XH, XE, XF, XG, 33, 0, XW);
+  R2X(1, c, d, a, b, XG, XH, XE, XF, 34, 1, XW);
+  R2X(1, b, c, d, a, XF, XG, XH, XE, 35, 2, XW);
 
   /* Transform 36-38 + Precalc 39-41 */
-  R2(1, a, b, c, d, e, f, g, h, 36, 0, XW);
-  R2(1, d, a, b, c, h, e, f, g, 37, 1, XW);
-  R2(1, c, d, a, b, g, h, e, f, 38, 2, XW);
+  R2X(1, a, b, c, d, XE, XF, XG, XH, 36, 0, XW);
+  R2X(1, d, a, b, c, XH, XE, XF, XG, 37, 1, XW);
+  R2X(1, c, d, a, b, XG, XH, XE, XF, 38, 2, XW);
 
   /* Transform 39-41 + Precalc 42-44 */
-  R2(1, b, c, d, a, f, g, h, e, 39, 0, XW);
-  R2(1, a, b, c, d, e, f, g, h, 40, 1, XW);
-  R2(1, d, a, b, c, h, e, f, g, 41, 2, XW);
+  R2X(1, b, c, d, a, XF, XG, XH, XE, 39, 0, XW);
+  R2X(1, a, b, c, d, XE, XF, XG, XH, 40, 1, XW);
+  R2X(1, d, a, b, c, XH, XE, XF, XG, 41, 2, XW);
 
   /* Transform 42-44 + Precalc 45-47 */
-  R2(1, c, d, a, b, g, h, e, f, 42, 0, XW);
-  R2(1, b, c, d, a, f, g, h, e, 43, 1, XW);
-  R2(1, a, b, c, d, e, f, g, h, 44, 2, XW);
+  R2X(1, c, d, a, b, XG, XH, XE, XF, 42, 0, XW);
+  R2X(1, b, c, d, a, XF, XG, XH, XE, 43, 1, XW);
+  R2X(1, a, b, c, d, XE, XF, XG, XH, 44, 2, XW);
 
   /* Transform 45-47 + Precalc 48-50 */
-  R2(1, d, a, b, c, h, e, f, g, 45, 0, XW);
-  R2(1, c, d, a, b, g, h, e, f, 46, 1, XW);
-  R2(1, b, c, d, a, f, g, h, e, 47, 2, XW);
+  R2X(1, d, a, b, c, XH, XE, XF, XG, 45, 0, XW);
+  R2X(1, c, d, a, b, XG, XH, XE, XF, 46, 1, XW);
+  R2X(1, b, c, d, a, XF, XG, XH, XE, 47, 2, XW);
 
   /* Transform 48-50 + Precalc 51-53 */
-  R2(1, a, b, c, d, e, f, g, h, 48, 0, XW);
-  R2(1, d, a, b, c, h, e, f, g, 49, 1, XW);
-  R2(1, c, d, a, b, g, h, e, f, 50, 2, XW);
+  R2X(1, a, b, c, d, XE, XF, XG, XH, 48, 0, XW);
+  R2X(1, d, a, b, c, XH, XE, XF, XG, 49, 1, XW);
+  R2X(1, c, d, a, b, XG, XH, XE, XF, 50, 2, XW);
 
   /* Transform 51-53 + Precalc 54-56 */
-  R2(1, b, c, d, a, f, g, h, e, 51, 0, XW);
-  R2(1, a, b, c, d, e, f, g, h, 52, 1, XW);
-  R2(1, d, a, b, c, h, e, f, g, 53, 2, XW);
+  R2X(1, b, c, d, a, XF, XG, XH, XE, 51, 0, XW);
+  R2X(1, a, b, c, d, XE, XF, XG, XH, 52, 1, XW);
+  R2X(1, d, a, b, c, XH, XE, XF, XG, 53, 2, XW);
 
   /* Transform 54-56 + Precalc 57-59 */
-  R2(1, c, d, a, b, g, h, e, f, 54, 0, XW);
-  R2(1, b, c, d, a, f, g, h, e, 55, 1, XW);
-  R2(1, a, b, c, d, e, f, g, h, 56, 2, XW);
+  R2X(1, c, d, a, b, XG, XH, XE, XF, 54, 0, XW);
+  R2X(1, b, c, d, a, XF, XG, XH, XE, 55, 1, XW);
+  R2X(1, a, b, c, d, XE, XF, XG, XH, 56, 2, XW);
 
   /* Transform 57-59 + Precalc 60-62 */
-  R2(1, d, a, b, c, h, e, f, g, 57, 0, XW);
-  R2(1, c, d, a, b, g, h, e, f, 58, 1, XW);
-  R2(1, b, c, d, a, f, g, h, e, 59, 2, XW);
+  R2X(1, d, a, b, c, XH, XE, XF, XG, 57, 0, XW);
+  R2X(1, c, d, a, b, XG, XH, XE, XF, 58, 1, XW);
+  R2X(1, b, c, d, a, XF, XG, XH, XE, 59, 2, XW);
 
   /* Transform 60-62 + Precalc 63-65 */
-  R2(1, a, b, c, d, e, f, g, h, 60, 0, XW);
-  R2(1, d, a, b, c, h, e, f, g, 61, 1, XW);
-  R2(1, c, d, a, b, g, h, e, f, 62, 2, XW);
+  R2X(1, a, b, c, d, XE, XF, XG, XH, 60, 0, XW);
+  R2X(1, d, a, b, c, XH, XE, XF, XG, 61, 1, XW);
+  R2X(1, c, d, a, b, XG, XH, XE, XF, 62, 2, XW);
 
   /* Transform 63 */
-  R2(1, b, c, d, a, f, g, h, e, 63, 0, XW);
+  R2X(1, b, c, d, a, XF, XG, XH, XE, 63, 0, XW);
 
   /* Update the chaining variables. */
   xorl state_h0(RSTATE), a;
@@ -730,6 +797,10 @@ _gcry_sm3_transform_amd64_avx2:
   movl b, state_h1(RSTATE);
   movl c, state_h2(RSTATE);
   movl d, state_h3(RSTATE);
+  vmovd XE, e;
+  vmovd XF, f;
+  vmovd XG, g;
+  vmovd XH, h;
   xorl state_h4(RSTATE), e;
   xorl state_h5(RSTATE), f;
   xorl state_h6(RSTATE), g;
