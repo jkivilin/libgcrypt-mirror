@@ -154,7 +154,18 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
 #define YTMP7 %ymm13
 #define YTMP8 %ymm14
 
-#define BSWAP_REG %ymm15
+#define XTMP0 %xmm6
+#define XTMP1 %xmm7
+#define XTMP2 %xmm8
+#define XTMP3 %xmm9
+#define XTMP4 %xmm10
+#define XTMP5 %xmm11
+#define XTMP6 %xmm12
+#define XTMP7 %xmm13
+#define XTMP8 %xmm14
+
+#define YBSWAP_REG %ymm15
+#define XBSWAP_REG %xmm15
 
 /* Stack structure */
 
@@ -173,8 +184,15 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
 
 /* Instruction helpers. */
 
-#define rolxl(v, src, dst) \
-        rorxl $((32 - (v)) & 31), src, dst
+#define roll3(v, src, dst) \
+        movl src, dst; \
+        roll $(v), dst;
+
+#define addl2(a, out) \
+        leal (a, out), out;
+
+#define addl3(a, b, out) \
+        leal (b, a), out;
 
 /* Round function macros. */
 
@@ -185,55 +203,54 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
 
 #define FF1(x, y, z, o, t) GG1(x, y, z, o, t)
 
-#define GG2(x, y, z)  ((x & y) | ( ~x & z))
-
 #define GG2(x, y, z, o, t) \
+        andnl z, x, o; \
         movl y, t; \
-        andnl x, z, o; \
         andl x, t; \
-        leal (t, o), o;
+        addl2(t, o);
 
 #define FF2(x, y, z, o, t) \
         movl y, o; \
-        movl y, t; \
         xorl x, o; \
+        movl y, t; \
         andl x, t; \
         andl z, o; \
         xorl t, o;
 
+
 #define R(i, data_idx, a, b, c, d, e, f, g, h, round, widx, wtype) \
         /* rol(a, 12) => t0 */ \
-          rolxl(12, a, t0); \
+          roll3(12, a, t0); \
         /* rol (t0 + e + t), 7) => t1 */ \
           leal K##round(t0, e, 1), t1; \
           roll $7, t1; \
-        /* h + t1 => h */ \
-          leal (h, t1), h; \
-        /* t1 ^ t0 => t0 */ \
-          xorl t1, t0; \
         /* h + w1 => h */ \
           addl wtype##_W1_ADDR_##data_idx(round, widx), h; \
-        /* w1w2 + t0 => t0 */ \
-          addl wtype##_W1W2_ADDR_##data_idx(round, widx), t0; \
+        /* h + t1 => h */ \
+          addl2(t1, h); \
+        /* t1 ^ t0 => t0 */ \
+          xorl t1, t0; \
+        /* w1w2 + d => d */ \
+          addl wtype##_W1W2_ADDR_##data_idx(round, widx), d; \
+        /* FF##i(a,b,c) => t1 */ \
+          FF##i(a, b, c, t1, t4); \
+        /* d + t1 => d */ \
+          addl2(t1, d); \
         /* GG#i(e,f,g) => t2 */ \
-        GG##i(e, f, g, t2, t3); \
+          GG##i(e, f, g, t2, t3); \
+        /* h + t2 => h */ \
+          addl2(t2, h); \
         /* rol (f, 19) => f */ \
           roll $19, f; \
-        /* h + t2 => h */ \
-          leal (h, t2), h; \
         /* d + t0 => d */ \
-          leal (d, t0), d; \
-        /* FF##i(a,b,c) => t1 */ \
-        FF##i(a, b, c, t1, t3); \
+          addl2(t0, d); \
         /* rol (b, 9) => b */ \
           roll $9, b; \
-        /* d + t1 => d */ \
-          leal (d, t1), d; \
         /* P0(h) => h */ \
-          rolxl(9, h, t0); \
-          rolxl(17, h, t1); \
-          xorl t0, h; \
-          xorl t1, h; \
+          roll3(9, h, t2); \
+          roll3(17, h, t1); \
+          xorl t2, h; \
+          xorl t1, h;
 
 #define R1(data_idx, a, b, c, d, e, f, g, h, round, widx, wtype) \
         R(1, data_idx, a, b, c, d, e, f, g, h, round, widx, wtype)
@@ -268,22 +285,119 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
 #define XW_W1W2_ADDR_1(round, widx) XW_W_ADDR(round, widx, 48)
 
 /* Single block loading. */
-#define LOAD_W_XMM_1()
-#define LOAD_W_XMM_2()
-#define LOAD_W_XMM_3()
-#define LOAD_W_XMM_4()
+#define LOAD_W_XMM_1() \
+        vmovdqu 0*16(RDATA), XTMP0; \
+        vmovdqu 1*16(RDATA), XTMP1; \
+        vmovdqu 2*16(RDATA), XTMP2; \
+        vmovdqu 3*16(RDATA), XTMP3; \
+        vpshufb XBSWAP_REG, XTMP0, XTMP0; \
+        vpshufb XBSWAP_REG, XTMP1, XTMP1; \
+        vpshufb XBSWAP_REG, XTMP2, XTMP2; \
+        vpshufb XBSWAP_REG, XTMP3, XTMP3; \
+        vpxor XTMP0, XTMP1, XTMP4; \
+        vmovdqa XTMP0, IW_W1_ADDR_0(0, 0); \
+        vmovdqa XTMP4, IW_W1W2_ADDR_0(0, 0);
+
+#define LOAD_W_XMM_2() \
+        vpxor XTMP1, XTMP2, XTMP5; \
+        vpxor XTMP2, XTMP3, XTMP6; \
+        vmovdqa XTMP1, IW_W1_ADDR_0(4, 0); \
+        vmovdqa XTMP5, IW_W1W2_ADDR_0(4, 0); \
+        vpshufd $0b00000000, YTMP0, W0; \
+        vpshufd $0b11111001, YTMP0, W1; \
+        vmovdqa YTMP1, W2; \
+        vmovdqa XTMP2, IW_W1_ADDR_0(8, 0); \
+        vmovdqa XTMP6, IW_W1W2_ADDR_0(8, 0); \
+        vpalignr $12, YTMP1, YTMP2, W3; \
+        vpalignr $8, YTMP2, YTMP3, W4; \
+        vpshufd $0b11111001, YTMP3, W5;
 
 /* Double block loading. */
-#define LOAD_W_YMM_1()
-#define LOAD_W_YMM_2()
-#define LOAD_W_YMM_3()
-#define LOAD_W_YMM_4()
+#define LOAD_W_YMM_1() \
+        vmovdqu 0*32(RDATA), YTMP0; \
+        vmovdqu 1*32(RDATA), YTMP1; \
+        vmovdqu 2*32(RDATA), YTMP2; \
+        vmovdqu 3*32(RDATA), YTMP3; \
+        vpshufb YBSWAP_REG, YTMP0, YTMP0; \
+        vpshufb YBSWAP_REG, YTMP1, YTMP1;
+
+#define LOAD_W_YMM_2() \
+        vpshufb YBSWAP_REG, YTMP2, YTMP2; \
+        vpshufb YBSWAP_REG, YTMP3, YTMP3; \
+        vpxor YTMP0, YTMP1, YTMP4; \
+        vmovdqa YTMP0, IW_W1_ADDR_0(0, 0); \
+        vmovdqa YTMP4, IW_W1W2_ADDR_0(0, 0); \
+        vpxor YTMP1, YTMP2, YTMP5; \
+        vpxor YTMP2, YTMP3, YTMP6;
+
+#define LOAD_W_YMM_3() \
+        vmovdqa YTMP1, IW_W1_ADDR_0(4, 0); \
+        vmovdqa YTMP5, IW_W1W2_ADDR_0(4, 0); \
+        vpshufd $0b00000000, YTMP0, W0; \
+        vpshufd $0b11111001, YTMP0, W1; \
+        vmovdqa YTMP1, W2;
+
+#define LOAD_W_YMM_4() \
+        vmovdqa YTMP2, IW_W1_ADDR_0(8, 0); \
+        vmovdqa YTMP6, IW_W1W2_ADDR_0(8, 0); \
+        vpalignr $12, YTMP1, YTMP2, W3; \
+        vpalignr $8, YTMP2, YTMP3, W4; \
+        vpshufd $0b11111001, YTMP3, W5;
 
 /* Message scheduling. Note: 6 words per 256-bit YMM register. */
-#define SCHED_W_0(x0, x1, x2, x3, x4, x5)
-#define SCHED_W_1(x0, x1, x2, x3, x4, x5)
-#define SCHED_W_2(x0, x1, x2, x3, x4, x5)
+#define SCHED_W_0(round, w0, w1, w2, w3, w4, w5) \
+        /* Load (w[i - 16]) => YTMP0 */ \
+        vpshufd $0xbf, w0, YTMP0; \
+        vpalignr $12, YTMP0, w1, YTMP0; \
+        /* Load (w[i - 13]) => YTMP1 */ \
+        vpshufd $0xbf, w1, YTMP1; \
+        vpalignr $12, YTMP1, w2, YTMP1; \
+        /* w[i - 9] == w3 */ \
+        /* XMM3 ^ YTMP0 => YTMP0 */ \
+        vpxor w3, YTMP0, YTMP0;
 
+#define SCHED_W_1(round, w0, w1, w2, w3, w4, w5) \
+        /* w[i - 3] == w5 */ \
+        /* rol(XMM5, 15) ^ YTMP0 => YTMP0 */ \
+        vpslld $15, w5, YTMP2; \
+        vpsrld $(32-15), w5, YTMP3; \
+        vpxor YTMP2, YTMP3, YTMP3; \
+        vpxor YTMP3, YTMP0, YTMP0; \
+        /* rol(YTMP1, 7) => YTMP1 */ \
+        vpslld $7, YTMP1, YTMP5; \
+        vpsrld $(32-7), YTMP1, YTMP1; \
+        vpxor YTMP5, YTMP1, YTMP1; \
+        /* XMM4 ^ YTMP1 => YTMP1 */ \
+        vpxor w4, YTMP1, YTMP1; \
+        /* w[i - 6] == XMM4 */ \
+        /* P1(YTMP0) ^ YTMP1 => XMM0 */ \
+        vpslld $15, YTMP0, YTMP5; \
+        vpsrld $(32-15), YTMP0, YTMP6; \
+        vpslld $23, YTMP0, YTMP2; \
+        vpsrld $(32-23), YTMP0, YTMP3; \
+        vpxor YTMP0, YTMP1, YTMP1; \
+        vpxor YTMP6, YTMP5, YTMP5; \
+        vpxor YTMP3, YTMP2, YTMP2; \
+        vpxor YTMP2, YTMP5, YTMP5; \
+        vpxor YTMP5, YTMP1, w0;
+
+#define SCHED_W_2(round, w0, w1, w2, w3, w4, w5) \
+        /* W1 in XMM12 */ \
+        vpshufd $0xbf, w4, YTMP4; \
+        vpalignr $12, YTMP4, w5, YTMP4; \
+        vmovdqa YTMP4, XW_W1_ADDR_0((round), 0); \
+        /* W1 ^ W2 => YTMP1 */ \
+        vpxor w0, YTMP4, YTMP1; \
+        vmovdqa YTMP1, XW_W1W2_ADDR_0((round), 0);
+
+#define SCHED_W_0_p3(round, w0, w1, w2, w3, w4, w5) \
+        SCHED_W_0((round) + 3, w1, w2, w3, w4, w5, w0)
+
+#define SCHED_W_1_p3(round, w0, w1, w2, w3, w4, w5) \
+        SCHED_W_1((round) + 3, w1, w2, w3, w4, w5, w0)
+
+#define SCHED_W_2_p3(round, w0, w1, w2, w3, w4, w5) \
+        SCHED_W_2((round) + 3, w1, w2, w3, w4, w5, w0)
 
 #define DBG_REG(r) \
   movd r, %mm1; \
@@ -294,6 +408,13 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
   movq %r9, %mm0; \
   movq %mm2, %r9;
 
+#define YMM_REG(y) \
+  movq %r9, %mm2; \
+  movq %mm0, %r9; \
+  vmovdqu y, (%r9); \
+  addq $32, %r9; \
+  movq %r9, %mm0; \
+  movq %mm2, %r9;
 
 /*
  * Transform nblks*64 bytes (nblks*16 32-bit words) at DATA.
@@ -347,7 +468,7 @@ _gcry_sm3_transform_amd64_avx2:
   movq %r8, STACK_OLDSTACK(%rsp);
   CFI_CFA_ON_STACK(STACK_OLDSTACK, 6 * 8);
 
-  vbroadcasti128 .Lbe32mask rRIP, BSWAP_REG;
+  vbroadcasti128 .Lbe32mask rRIP, YBSWAP_REG;
 
   /* Get the values of the chaining variables. */
   movl state_h0(RSTATE), a;
@@ -363,129 +484,111 @@ _gcry_sm3_transform_amd64_avx2:
 .Loop:
   /* Load data[0..15]. */
   LOAD_W_XMM_1();
-  LOAD_W_XMM_2();
-
-          movl $0xaaaa5555, IW_W1_ADDR_0(0, 0)
-          movl $0xffff0000, IW_W1W2_ADDR_0(0, 0)
-
-          movl $0x12345678, IW_W1_ADDR_0(1, 1)
-          movl $0xfebb0122, IW_W1W2_ADDR_0(1, 1)
-
-  /* Transform 0-3 + Load data[32-47]. */
-  R1(0, a, b, c, d, e, f, g, h, 0, 0, IW);
-  R1(0, d, a, b, c, h, e, f, g, 1, 1, IW);
-
-  DBG_REG(a);
-  DBG_REG(b);
-  DBG_REG(c);
-  DBG_REG(d);
-  DBG_REG(e);
-  DBG_REG(f);
-  DBG_REG(g);
-  DBG_REG(h);
-  jmp end;
-
-  R1(0, c, d, a, b, g, h, e, f, 2, 2, IW);
-  R1(0, b, c, d, a, f, g, h, e, 3, 3, IW); LOAD_W_XMM_3();
-
-  /* Transform 4-7 + Load data[48-63]. */
-  R1(0, a, b, c, d, e, f, g, h, 4, 0, IW);
-  R1(0, d, a, b, c, h, e, f, g, 5, 1, IW);
-  R1(0, c, d, a, b, g, h, e, f, 6, 2, IW);
-  R1(0, b, c, d, a, f, g, h, e, 7, 3, IW); LOAD_W_XMM_4();
 
   leaq 64(RDATA), RDATA;
 
+  /* Transform 0-3 + Load data[32-47]. */
+  R1(0, a, b, c, d, e, f, g, h, 0, 0, IW); LOAD_W_XMM_2();
+  R1(0, d, a, b, c, h, e, f, g, 1, 1, IW);
+  R1(0, c, d, a, b, g, h, e, f, 2, 2, IW);
+  R1(0, b, c, d, a, f, g, h, e, 3, 3, IW);
+
+  /* Transform 4-7 + Load data[48-63]. */
+  R1(0, a, b, c, d, e, f, g, h, 4, 0, IW); SCHED_W_0(12, W0, W1, W2, W3, W4, W5);
+  R1(0, d, a, b, c, h, e, f, g, 5, 1, IW); SCHED_W_1(12, W0, W1, W2, W3, W4, W5);
+  R1(0, c, d, a, b, g, h, e, f, 6, 2, IW); SCHED_W_2(12, W0, W1, W2, W3, W4, W5);
+  R1(0, b, c, d, a, f, g, h, e, 7, 3, IW);
+
   /* Transform 8-11 + Precalc 12-14. */
   R1(0, a, b, c, d, e, f, g, h, 8, 0, IW);
-  R1(0, d, a, b, c, h, e, f, g, 9, 1, IW); SCHED_W_0(X0, X1, X2, X3, X4, X5);
-  R1(0, c, d, a, b, g, h, e, f, 10, 2, IW); SCHED_W_1(X1, X2, X3, X4, X5, X0);
-  R1(0, b, c, d, a, f, g, h, e, 11, 3, IW); SCHED_W_2(X2, X3, X4, X5, X0, X1);
+  R1(0, d, a, b, c, h, e, f, g, 9, 1, IW); SCHED_W_0_p3(12, W0, W1, W2, W3, W4, W5);
+  R1(0, c, d, a, b, g, h, e, f, 10, 2, IW); SCHED_W_1_p3(12, W0, W1, W2, W3, W4, W5);
+  R1(0, b, c, d, a, f, g, h, e, 11, 3, IW); SCHED_W_2_p3(12, W0, W1, W2, W3, W4, W5);
 
   /* Transform 12-14 + Precalc 15-17 */
-  R1(0, a, b, c, d, e, f, g, h, 12, 0, XW); SCHED_W_0(X3, X4, X5, X0, X1, X2);
-  R1(0, d, a, b, c, h, e, f, g, 13, 1, XW); SCHED_W_1(X4, X5, X0, X1, X2, X3);
-  R1(0, c, d, a, b, g, h, e, f, 14, 2, XW); SCHED_W_2(X5, X0, X1, X2, X3, X4);
+  R1(0, a, b, c, d, e, f, g, h, 12, 0, XW); SCHED_W_0_p3(15, W1, W2, W3, W4, W5, W0);
+  R1(0, d, a, b, c, h, e, f, g, 13, 1, XW); SCHED_W_1_p3(15, W1, W2, W3, W4, W5, W0);
+  R1(0, c, d, a, b, g, h, e, f, 14, 2, XW); SCHED_W_2_p3(15, W1, W2, W3, W4, W5, W0);
 
   /* Transform 15-17 + Precalc 18-20 */
-  R1(0, b, c, d, a, f, g, h, e, 15, 0, XW); SCHED_W_0(X0, X1, X2, X3, X4, X5);
-  R2(0, a, b, c, d, e, f, g, h, 16, 1, XW); SCHED_W_1(X1, X2, X3, X4, X5, X0);
-  R2(0, d, a, b, c, h, e, f, g, 17, 2, XW); SCHED_W_2(X2, X3, X4, X5, X0, X1);
+  R1(0, b, c, d, a, f, g, h, e, 15, 0, XW); SCHED_W_0_p3(18, W2, W3, W4, W5, W0, W1);
+  R2(0, a, b, c, d, e, f, g, h, 16, 1, XW); SCHED_W_1_p3(18, W2, W3, W4, W5, W0, W1);
+  R2(0, d, a, b, c, h, e, f, g, 17, 2, XW); SCHED_W_2_p3(18, W2, W3, W4, W5, W0, W1);
 
   /* Transform 18-20 + Precalc 21-23 */
-  R2(0, c, d, a, b, g, h, e, f, 18, 0, XW); SCHED_W_0(X3, X4, X5, X0, X1, X2);
-  R2(0, b, c, d, a, f, g, h, e, 19, 1, XW); SCHED_W_1(X4, X5, X0, X1, X2, X3);
-  R2(0, a, b, c, d, e, f, g, h, 20, 2, XW); SCHED_W_2(X5, X0, X1, X2, X3, X4);
+  R2(0, c, d, a, b, g, h, e, f, 18, 0, XW); SCHED_W_0_p3(21, W3, W4, W5, W0, W1, W2);
+  R2(0, b, c, d, a, f, g, h, e, 19, 1, XW); SCHED_W_1_p3(21, W3, W4, W5, W0, W1, W2);
+  R2(0, a, b, c, d, e, f, g, h, 20, 2, XW); SCHED_W_2_p3(21, W3, W4, W5, W0, W1, W2);
 
   /* Transform 21-23 + Precalc 24-26 */
-  R2(0, d, a, b, c, h, e, f, g, 21, 0, XW); SCHED_W_0(X0, X1, X2, X3, X4, X5);
-  R2(0, c, d, a, b, g, h, e, f, 22, 1, XW); SCHED_W_1(X1, X2, X3, X4, X5, X0);
-  R2(0, b, c, d, a, f, g, h, e, 23, 2, XW); SCHED_W_2(X2, X3, X4, X5, X0, X1);
+  R2(0, d, a, b, c, h, e, f, g, 21, 0, XW); SCHED_W_0_p3(24, W4, W5, W0, W1, W2, W3);
+  R2(0, c, d, a, b, g, h, e, f, 22, 1, XW); SCHED_W_1_p3(24, W4, W5, W0, W1, W2, W3);
+  R2(0, b, c, d, a, f, g, h, e, 23, 2, XW); SCHED_W_2_p3(24, W4, W5, W0, W1, W2, W3);
 
   /* Transform 24-26 + Precalc 27-29 */
-  R2(0, a, b, c, d, e, f, g, h, 24, 0, XW); SCHED_W_0(X3, X4, X5, X0, X1, X2);
-  R2(0, d, a, b, c, h, e, f, g, 25, 1, XW); SCHED_W_1(X4, X5, X0, X1, X2, X3);
-  R2(0, c, d, a, b, g, h, e, f, 26, 2, XW); SCHED_W_2(X5, X0, X1, X2, X3, X4);
+  R2(0, a, b, c, d, e, f, g, h, 24, 0, XW); SCHED_W_0_p3(27, W5, W0, W1, W2, W3, W4);
+  R2(0, d, a, b, c, h, e, f, g, 25, 1, XW); SCHED_W_1_p3(27, W5, W0, W1, W2, W3, W4);
+  R2(0, c, d, a, b, g, h, e, f, 26, 2, XW); SCHED_W_2_p3(27, W5, W0, W1, W2, W3, W4);
 
   /* Transform 27-29 + Precalc 30-32 */
-  R2(0, b, c, d, a, f, g, h, e, 27, 0, XW); SCHED_W_0(X0, X1, X2, X3, X4, X5);
-  R2(0, a, b, c, d, e, f, g, h, 28, 1, XW); SCHED_W_1(X1, X2, X3, X4, X5, X0);
-  R2(0, d, a, b, c, h, e, f, g, 29, 2, XW); SCHED_W_2(X2, X3, X4, X5, X0, X1);
+  R2(0, b, c, d, a, f, g, h, e, 27, 0, XW); SCHED_W_0_p3(30, W0, W1, W2, W3, W4, W5);
+  R2(0, a, b, c, d, e, f, g, h, 28, 1, XW); SCHED_W_1_p3(30, W0, W1, W2, W3, W4, W5);
+  R2(0, d, a, b, c, h, e, f, g, 29, 2, XW); SCHED_W_2_p3(30, W0, W1, W2, W3, W4, W5);
 
   /* Transform 30-32 + Precalc 33-35 */
-  R2(0, c, d, a, b, g, h, e, f, 30, 0, XW); SCHED_W_0(X3, X4, X5, X0, X1, X2);
-  R2(0, b, c, d, a, f, g, h, e, 31, 1, XW); SCHED_W_1(X4, X5, X0, X1, X2, X3);
-  R2(0, a, b, c, d, e, f, g, h, 32, 2, XW); SCHED_W_2(X5, X0, X1, X2, X3, X4);
+  R2(0, c, d, a, b, g, h, e, f, 30, 0, XW); SCHED_W_0_p3(33, W1, W2, W3, W4, W5, W0);
+  R2(0, b, c, d, a, f, g, h, e, 31, 1, XW); SCHED_W_1_p3(33, W1, W2, W3, W4, W5, W0);
+  R2(0, a, b, c, d, e, f, g, h, 32, 2, XW); SCHED_W_2_p3(33, W1, W2, W3, W4, W5, W0);
 
   /* Transform 33-35 + Precalc 36-38 */
-  R2(0, d, a, b, c, h, e, f, g, 33, 0, XW); SCHED_W_0(X0, X1, X2, X3, X4, X5);
-  R2(0, c, d, a, b, g, h, e, f, 34, 1, XW); SCHED_W_1(X1, X2, X3, X4, X5, X0);
-  R2(0, b, c, d, a, f, g, h, e, 35, 2, XW); SCHED_W_2(X2, X3, X4, X5, X0, X1);
+  R2(0, d, a, b, c, h, e, f, g, 33, 0, XW); SCHED_W_0_p3(36, W2, W3, W4, W5, W0, W1);
+  R2(0, c, d, a, b, g, h, e, f, 34, 1, XW); SCHED_W_1_p3(36, W2, W3, W4, W5, W0, W1);
+  R2(0, b, c, d, a, f, g, h, e, 35, 2, XW); SCHED_W_2_p3(36, W2, W3, W4, W5, W0, W1);
 
   /* Transform 36-38 + Precalc 39-41 */
-  R2(0, a, b, c, d, e, f, g, h, 36, 0, XW); SCHED_W_0(X3, X4, X5, X0, X1, X2);
-  R2(0, d, a, b, c, h, e, f, g, 37, 1, XW); SCHED_W_1(X4, X5, X0, X1, X2, X3);
-  R2(0, c, d, a, b, g, h, e, f, 38, 2, XW); SCHED_W_2(X5, X0, X1, X2, X3, X4);
+  R2(0, a, b, c, d, e, f, g, h, 36, 0, XW); SCHED_W_0_p3(39, W3, W4, W5, W0, W1, W2);
+  R2(0, d, a, b, c, h, e, f, g, 37, 1, XW); SCHED_W_1_p3(39, W3, W4, W5, W0, W1, W2);
+  R2(0, c, d, a, b, g, h, e, f, 38, 2, XW); SCHED_W_2_p3(39, W3, W4, W5, W0, W1, W2);
 
   /* Transform 39-41 + Precalc 42-44 */
-  R2(0, b, c, d, a, f, g, h, e, 39, 0, XW); SCHED_W_0(X0, X1, X2, X3, X4, X5);
-  R2(0, a, b, c, d, e, f, g, h, 40, 1, XW); SCHED_W_1(X1, X2, X3, X4, X5, X0);
-  R2(0, d, a, b, c, h, e, f, g, 41, 2, XW); SCHED_W_2(X2, X3, X4, X5, X0, X1);
+  R2(0, b, c, d, a, f, g, h, e, 39, 0, XW); SCHED_W_0_p3(42, W4, W5, W0, W1, W2, W3);
+  R2(0, a, b, c, d, e, f, g, h, 40, 1, XW); SCHED_W_1_p3(42, W4, W5, W0, W1, W2, W3);
+  R2(0, d, a, b, c, h, e, f, g, 41, 2, XW); SCHED_W_2_p3(42, W4, W5, W0, W1, W2, W3);
 
   /* Transform 42-44 + Precalc 45-47 */
-  R2(0, c, d, a, b, g, h, e, f, 42, 0, XW); SCHED_W_0(X3, X4, X5, X0, X1, X2);
-  R2(0, b, c, d, a, f, g, h, e, 43, 1, XW); SCHED_W_1(X4, X5, X0, X1, X2, X3);
-  R2(0, a, b, c, d, e, f, g, h, 44, 2, XW); SCHED_W_2(X5, X0, X1, X2, X3, X4);
+  R2(0, c, d, a, b, g, h, e, f, 42, 0, XW); SCHED_W_0_p3(45, W5, W0, W1, W2, W3, W4);
+  R2(0, b, c, d, a, f, g, h, e, 43, 1, XW); SCHED_W_1_p3(45, W5, W0, W1, W2, W3, W4);
+  R2(0, a, b, c, d, e, f, g, h, 44, 2, XW); SCHED_W_2_p3(45, W5, W0, W1, W2, W3, W4);
 
   /* Transform 45-47 + Precalc 48-50 */
-  R2(0, d, a, b, c, h, e, f, g, 45, 0, XW); SCHED_W_0(X0, X1, X2, X3, X4, X5);
-  R2(0, c, d, a, b, g, h, e, f, 46, 1, XW); SCHED_W_1(X1, X2, X3, X4, X5, X0);
-  R2(0, b, c, d, a, f, g, h, e, 47, 2, XW); SCHED_W_2(X2, X3, X4, X5, X0, X1);
+  R2(0, d, a, b, c, h, e, f, g, 45, 0, XW); SCHED_W_0_p3(48, W0, W1, W2, W3, W4, W5);
+  R2(0, c, d, a, b, g, h, e, f, 46, 1, XW); SCHED_W_1_p3(48, W0, W1, W2, W3, W4, W5);
+  R2(0, b, c, d, a, f, g, h, e, 47, 2, XW); SCHED_W_2_p3(48, W0, W1, W2, W3, W4, W5);
 
   /* Transform 48-50 + Precalc 51-53 */
-  R2(0, a, b, c, d, e, f, g, h, 48, 0, XW); SCHED_W_0(X3, X4, X5, X0, X1, X2);
-  R2(0, d, a, b, c, h, e, f, g, 49, 1, XW); SCHED_W_1(X4, X5, X0, X1, X2, X3);
-  R2(0, c, d, a, b, g, h, e, f, 50, 2, XW); SCHED_W_2(X5, X0, X1, X2, X3, X4);
+  R2(0, a, b, c, d, e, f, g, h, 48, 0, XW); SCHED_W_0_p3(51, W1, W2, W3, W4, W5, W0);
+  R2(0, d, a, b, c, h, e, f, g, 49, 1, XW); SCHED_W_1_p3(51, W1, W2, W3, W4, W5, W0);
+  R2(0, c, d, a, b, g, h, e, f, 50, 2, XW); SCHED_W_2_p3(51, W1, W2, W3, W4, W5, W0);
 
   /* Transform 51-53 + Precalc 54-56 */
-  R2(0, b, c, d, a, f, g, h, e, 51, 0, XW); SCHED_W_0(X0, X1, X2, X3, X4, X5);
-  R2(0, a, b, c, d, e, f, g, h, 52, 1, XW); SCHED_W_1(X1, X2, X3, X4, X5, X0);
-  R2(0, d, a, b, c, h, e, f, g, 53, 2, XW); SCHED_W_2(X2, X3, X4, X5, X0, X1);
+  R2(0, b, c, d, a, f, g, h, e, 51, 0, XW); SCHED_W_0_p3(54, W2, W3, W4, W5, W0, W1);
+  R2(0, a, b, c, d, e, f, g, h, 52, 1, XW); SCHED_W_1_p3(54, W2, W3, W4, W5, W0, W1);
+  R2(0, d, a, b, c, h, e, f, g, 53, 2, XW); SCHED_W_2_p3(54, W2, W3, W4, W5, W0, W1);
 
   /* Transform 54-56 + Precalc 57-59 */
-  R2(0, c, d, a, b, g, h, e, f, 54, 0, XW); SCHED_W_0(X3, X4, X5, X0, X1, X2);
-  R2(0, b, c, d, a, f, g, h, e, 55, 1, XW); SCHED_W_1(X4, X5, X0, X1, X2, X3);
-  R2(0, a, b, c, d, e, f, g, h, 56, 2, XW); SCHED_W_2(X5, X0, X1, X2, X3, X4);
+  R2(0, c, d, a, b, g, h, e, f, 54, 0, XW); SCHED_W_0_p3(57, W3, W4, W5, W0, W1, W2);
+  R2(0, b, c, d, a, f, g, h, e, 55, 1, XW); SCHED_W_1_p3(57, W3, W4, W5, W0, W1, W2);
+  R2(0, a, b, c, d, e, f, g, h, 56, 2, XW); SCHED_W_2_p3(57, W3, W4, W5, W0, W1, W2);
 
   /* Transform 57-59 + Precalc 60-62 */
-  R2(0, d, a, b, c, h, e, f, g, 57, 0, XW); SCHED_W_0(X0, X1, X2, X3, X4, X5);
-  R2(0, c, d, a, b, g, h, e, f, 58, 1, XW); SCHED_W_1(X1, X2, X3, X4, X5, X0);
-  R2(0, b, c, d, a, f, g, h, e, 59, 2, XW); SCHED_W_2(X2, X3, X4, X5, X0, X1);
+  R2(0, d, a, b, c, h, e, f, g, 57, 0, XW); SCHED_W_0_p3(60, W4, W5, W0, W1, W2, W3);
+  R2(0, c, d, a, b, g, h, e, f, 58, 1, XW); SCHED_W_1_p3(60, W4, W5, W0, W1, W2, W3);
+  R2(0, b, c, d, a, f, g, h, e, 59, 2, XW); SCHED_W_2_p3(60, W4, W5, W0, W1, W2, W3);
 
   /* Transform 60-62 + Precalc 63-65 */
-  R2(0, a, b, c, d, e, f, g, h, 60, 0, XW); SCHED_W_0(X3, X4, X5, X0, X1, X2);
-  R2(0, d, a, b, c, h, e, f, g, 61, 1, XW); SCHED_W_1(X4, X5, X0, X1, X2, X3);
-  R2(0, c, d, a, b, g, h, e, f, 62, 2, XW); SCHED_W_2(X5, X0, X1, X2, X3, X4);
+  R2(0, a, b, c, d, e, f, g, h, 60, 0, XW); /*SCHED_W_0_p3(63, W5, W0, W1, W2, W3, W4);*/
+  R2(0, d, a, b, c, h, e, f, g, 61, 1, XW); /*SCHED_W_1_p3(63, W5, W0, W1, W2, W3, W4);*/
+  R2(0, c, d, a, b, g, h, e, f, 62, 2, XW); /*SCHED_W_2_p3(63, W5, W0, W1, W2, W3, W4);*/
 
   /* Transform 63 */
   R2(0, b, c, d, a, f, g, h, e, 63, 0, XW);
@@ -537,6 +640,23 @@ end:
   emms;
   ret;
   CFI_ENDPROC();
+
+  YMM_REG(W0);
+  YMM_REG(W1);
+  YMM_REG(W2);
+  YMM_REG(W3);
+  YMM_REG(W4);
+  YMM_REG(W5);
+  DBG_REG(a);
+  DBG_REG(b);
+  DBG_REG(c);
+  DBG_REG(d);
+  DBG_REG(e);
+  DBG_REG(f);
+  DBG_REG(g);
+  DBG_REG(h);
+  jmp end;
+
 ELF(.size _gcry_sm3_transform_amd64_avx2, .-_gcry_sm3_transform_amd64_avx2;)
 
 #endif

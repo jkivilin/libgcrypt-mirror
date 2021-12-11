@@ -336,6 +336,31 @@ andn(u32 x, u32 y)
                             ^ w[((i)-6)&15] )
 #define sW1(i) ( s[(i)%3] )
 
+void print_xmm(const char *str, void *_asm, void *ccc)
+{
+  u32 *uccc = ccc;
+  u32 *uasm = _asm;
+
+  printf("%s: asm=%08x:%08x:%08x:%08x\n", str, uasm[3], uasm[2], uasm[1], uasm[0]);
+  printf("%s: ccc=%08x:%08x:%08x:%08x",   str, uccc[3], uccc[2], uccc[1], uccc[0]);
+  printf(" xor %08x:%08x:%08x:%08x\n",
+         uasm[3] ^ uccc[3], uasm[2] ^ uccc[2],
+         uasm[1] ^ uccc[1], uasm[0] ^ uccc[0]);
+}
+
+void print_xmm_x6(void *ccc, void *_asm)
+{
+  byte *pccc = ccc;
+  byte *pasm = _asm;
+
+  print_xmm("W0", pasm + 0 * 32, pccc + 0 * 32);
+  print_xmm("W1", pasm + 1 * 32, pccc + 1 * 32);
+  print_xmm("W2", pasm + 2 * 32, pccc + 2 * 32);
+  print_xmm("W3", pasm + 3 * 32, pccc + 3 * 32);
+  print_xmm("W4", pasm + 4 * 32, pccc + 4 * 32);
+  print_xmm("W5", pasm + 5 * 32, pccc + 5 * 32);
+}
+
 extern unsigned int
 _gcry_sm3_transform_amd64_avx2 (void *ctx, const unsigned char *data,
                                 size_t nblks, u64 *dbg);
@@ -344,6 +369,7 @@ static unsigned int
 transform (void *ctx, const unsigned char *data, size_t nblks)
 {
   SM3_CONTEXT *hd = ctx;
+  SM3_CONTEXT chd = *hd;
   static const u32 K[64] = {
     0x79cc4519, 0xf3988a32, 0xe7311465, 0xce6228cb,
     0x9cc45197, 0x3988a32f, 0x7311465e, 0xe6228cbc,
@@ -383,7 +409,15 @@ transform (void *ctx, const unsigned char *data, size_t nblks)
   u32 vw1[4] __attribute__((aligned(16)));
   u32 vw1w2[4] __attribute__((aligned(16)));
 
-  (void)_gcry_sm3_transform_amd64_avx2(&hd->h0, data, nblks, dbg);
+#if 0
+  byte inbuf[64];
+  for (a = 0; a < 64; a++) inbuf[a] = a;
+  data = inbuf;
+  nblks = 1;
+#endif
+
+  return _gcry_sm3_transform_amd64_avx2(&hd->h0, data, nblks, dbg);
+  hd = &chd;
 
   asm volatile ("vbroadcasti128 %[be32mask], %%ymm15;\n\t"
                 :
@@ -392,6 +426,7 @@ transform (void *ctx, const unsigned char *data, size_t nblks)
 
   while (nblks)
     {
+      u32 ybuf[6][8];
       int o;
 
       if (nblks >= 2)
@@ -450,21 +485,8 @@ transform (void *ctx, const unsigned char *data, size_t nblks)
       g = hd->h6;
       h = hd->h7;
 
-      R1(a, b, c, d, e, f, g, h, K[0], 0xaaaa5555, 0xffff0000);//iw[0][0][0], iw[0][1][0]);
-      R1(d, a, b, c, h, e, f, g, K[1], 0x12345678, 0xfebb0122);//iw[0][0][1], iw[0][1][1]);
-
-      o = 0;
-      printf("asm a=0x%08x", dbg[o+0]); printf(" ccc a=0x%08x\n", a);
-      printf("asm b=0x%08x", dbg[o+1]); printf(" ccc b=0x%08x\n", b);
-      printf("asm c=0x%08x", dbg[o+2]); printf(" ccc c=0x%08x\n", c);
-      printf("asm d=0x%08x", dbg[o+3]); printf(" ccc d=0x%08x\n", d);
-      printf("asm e=0x%08x", dbg[o+4]); printf(" ccc e=0x%08x\n", e);
-      printf("asm f=0x%08x", dbg[o+5]); printf(" ccc f=0x%08x\n", f);
-      printf("asm g=0x%08x", dbg[o+6]); printf(" ccc g=0x%08x\n", g);
-      printf("asm h=0x%08x", dbg[o+7]); printf(" ccc h=0x%08x\n", h);
-
-      exit(0);
-
+      R1(a, b, c, d, e, f, g, h, K[0], iw[0][0][0], iw[0][1][0]);
+      R1(d, a, b, c, h, e, f, g, K[1], iw[0][0][1], iw[0][1][1]);
       R1(c, d, a, b, g, h, e, f, K[2], iw[0][0][2], iw[0][1][2]);
       R1(b, c, d, a, f, g, h, e, K[3], iw[0][0][3], iw[0][1][3]);
 
@@ -487,6 +509,11 @@ transform (void *ctx, const unsigned char *data, size_t nblks)
                     :
                     : "memory");
 
+      R1(a, b, c, d, e, f, g, h, K[8], iw[2][0][0], iw[2][1][0]);
+      R1(d, a, b, c, h, e, f, g, K[9], iw[2][0][1], iw[2][1][1]);
+      R1(c, d, a, b, g, h, e, f, K[10], iw[2][0][2], iw[2][1][2]);
+      R1(b, c, d, a, f, g, h, e, K[11], iw[2][0][3], iw[2][1][3]);
+
       asm volatile ("vpshufd $0b00000000, %%ymm1, %%ymm0;\n\t"   /* XMM0: xx, w0, xx, xx */
                     "vpshufd $0b11111001, %%ymm1, %%ymm1;\n\t"   /* XMM1: xx, w3, w2, w1 */
                     /*"vmovdqa %%ymm2, %%ymm2\n\t"*/             /* XMM2: xx, w6, w5, w4 */
@@ -496,11 +523,6 @@ transform (void *ctx, const unsigned char *data, size_t nblks)
                     :
                     :
                     : "memory");
-
-      R1(a, b, c, d, e, f, g, h, K[8], iw[2][0][0], iw[2][1][0]);
-      R1(d, a, b, c, h, e, f, g, K[9], iw[2][0][1], iw[2][1][1]);
-      R1(c, d, a, b, g, h, e, f, K[10], iw[2][0][2], iw[2][1][2]);
-      R1(b, c, d, a, f, g, h, e, K[11], iw[2][0][3], iw[2][1][3]);
 
     #define VEC3_W(X0, X1, X2, X3, X4, X5) ({ \
       asm volatile (/* Load (w[i - 16]) => XMM7 */ \
@@ -663,6 +685,27 @@ transform (void *ctx, const unsigned char *data, size_t nblks)
       hd->h5 ^= f;
       hd->h6 ^= g;
       hd->h7 ^= h;
+
+#if 0
+      o = 0;
+      asm volatile ("vmovdqu %%ymm0, %0;\n\t" : "=m" (*ybuf[0]) :: "memory");
+      asm volatile ("vmovdqu %%ymm1, %0;\n\t" : "=m" (*ybuf[1]) :: "memory");
+      asm volatile ("vmovdqu %%ymm2, %0;\n\t" : "=m" (*ybuf[2]) :: "memory");
+      asm volatile ("vmovdqu %%ymm3, %0;\n\t" : "=m" (*ybuf[3]) :: "memory");
+      asm volatile ("vmovdqu %%ymm4, %0;\n\t" : "=m" (*ybuf[4]) :: "memory");
+      asm volatile ("vmovdqu %%ymm5, %0;\n\t" : "=m" (*ybuf[5]) :: "memory");
+      print_xmm_x6(ybuf, dbg);
+      o = 32*6/8;
+      printf("asm a=0x%08lx", dbg[o+0]); printf(" ccc a=0x%08x", a); printf(" xor 0x%08lx\n", dbg[o+0] ^ a);
+      printf("asm b=0x%08lx", dbg[o+1]); printf(" ccc b=0x%08x", b); printf(" xor 0x%08lx\n", dbg[o+1] ^ b);
+      printf("asm c=0x%08lx", dbg[o+2]); printf(" ccc c=0x%08x", c); printf(" xor 0x%08lx\n", dbg[o+2] ^ c);
+      printf("asm d=0x%08lx", dbg[o+3]); printf(" ccc d=0x%08x", d); printf(" xor 0x%08lx\n", dbg[o+3] ^ d);
+      printf("asm e=0x%08lx", dbg[o+4]); printf(" ccc e=0x%08x", e); printf(" xor 0x%08lx\n", dbg[o+4] ^ e);
+      printf("asm f=0x%08lx", dbg[o+5]); printf(" ccc f=0x%08x", f); printf(" xor 0x%08lx\n", dbg[o+5] ^ f);
+      printf("asm g=0x%08lx", dbg[o+6]); printf(" ccc g=0x%08x", g); printf(" xor 0x%08lx\n", dbg[o+6] ^ g);
+      printf("asm h=0x%08lx", dbg[o+7]); printf(" ccc h=0x%08x", h); printf(" xor 0x%08lx\n", dbg[o+7] ^ h);
+      exit(0);
+#endif
 
       if (nblks >= 2)
         {
