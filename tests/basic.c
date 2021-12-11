@@ -13630,6 +13630,9 @@ check_digests (void)
 
   for (i = 0; algos[i].md; i++)
     {
+      int datalen = algos[i].datalen > 0 ? algos[i].datalen
+                                         : strlen (algos[i].data);
+
       if (gcry_md_test_algo (algos[i].md))
         {
           if (in_fips_mode)
@@ -13659,21 +13662,17 @@ check_digests (void)
 	fprintf (stderr, "  checking %s [%i] for length %d\n",
 		 gcry_md_algo_name (algos[i].md),
 		 algos[i].md,
-                 (!strcmp (algos[i].data, "!") || !strcmp (algos[i].data, "?"))?
-                 1000000 : (int)strlen(algos[i].data));
+                 (!strcmp (algos[i].data, "!") || !strcmp (algos[i].data, "?"))
+                   ? 1000000 : datalen);
 
-      check_one_md (algos[i].md, algos[i].data,
-		    algos[i].datalen > 0 ? algos[i].datalen
-					 : strlen (algos[i].data),
+      check_one_md (algos[i].md, algos[i].data, datalen,
 		    algos[i].expect, algos[i].expectlen,
 		    algos[i].key, algos[i].keylen);
 
       if (algos[i].key && algos[i].keylen)
 	continue;
 
-      check_one_md_multi (algos[i].md, algos[i].data,
-			  algos[i].datalen > 0 ? algos[i].datalen
-					       : strlen (algos[i].data),
+      check_one_md_multi (algos[i].md, algos[i].data, datalen,
 			  algos[i].expect);
     }
 
@@ -16283,6 +16282,7 @@ main (int argc, char **argv)
   int selftest_only = 0;
   int pubkey_only = 0;
   int cipher_modes_only = 0;
+  int digests_only = 0;
   int loop = 0;
   unsigned int loopcount = 0;
 
@@ -16326,6 +16326,11 @@ main (int argc, char **argv)
       else if (!strcmp (*argv, "--cipher-modes"))
         {
           cipher_modes_only = 1;
+          argc--; argv++;
+        }
+      else if (!strcmp (*argv, "--digests"))
+        {
+          digests_only = 1;
           argc--; argv++;
         }
       else if (!strcmp (*argv, "--die"))
@@ -16392,6 +16397,12 @@ main (int argc, char **argv)
         {
           check_ciphers ();
           check_cipher_modes ();
+        }
+      else if (digests_only)
+        {
+          check_digests ();
+          check_hmac ();
+          check_mac ();
         }
       else if (!selftest_only)
         {

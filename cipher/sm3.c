@@ -336,6 +336,10 @@ andn(u32 x, u32 y)
                             ^ w[((i)-6)&15] )
 #define sW1(i) ( s[(i)%3] )
 
+extern unsigned int
+_gcry_sm3_transform_amd64_avx2 (void *ctx, const unsigned char *data,
+                                size_t nblks, u64 *dbg);
+
 static unsigned int
 transform (void *ctx, const unsigned char *data, size_t nblks)
 {
@@ -361,6 +365,7 @@ transform (void *ctx, const unsigned char *data, size_t nblks)
   static const u32 be32mask[4] __attribute__((aligned(16))) = {
     0x00010203, 0x04050607, 0x08090a0b, 0x0c0d0e0f
   };
+  u64 dbg[1000] = {0};
 
   register u32 a;
   register u32 b;
@@ -378,6 +383,8 @@ transform (void *ctx, const unsigned char *data, size_t nblks)
   u32 vw1[4] __attribute__((aligned(16)));
   u32 vw1w2[4] __attribute__((aligned(16)));
 
+  (void)_gcry_sm3_transform_amd64_avx2(&hd->h0, data, nblks, dbg);
+
   asm volatile ("vbroadcasti128 %[be32mask], %%ymm15;\n\t"
                 :
                 : [be32mask] "m" (*be32mask)
@@ -385,6 +392,8 @@ transform (void *ctx, const unsigned char *data, size_t nblks)
 
   while (nblks)
     {
+      int o;
+
       if (nblks >= 2)
         {
           asm volatile ("vmovdqu 0*16(%[data]), %%ymm10;\n\t"
@@ -441,8 +450,21 @@ transform (void *ctx, const unsigned char *data, size_t nblks)
       g = hd->h6;
       h = hd->h7;
 
-      R1(a, b, c, d, e, f, g, h, K[0], iw[0][0][0], iw[0][1][0]);
-      R1(d, a, b, c, h, e, f, g, K[1], iw[0][0][1], iw[0][1][1]);
+      R1(a, b, c, d, e, f, g, h, K[0], 0xaaaa5555, 0xffff0000);//iw[0][0][0], iw[0][1][0]);
+      R1(d, a, b, c, h, e, f, g, K[1], 0x12345678, 0xfebb0122);//iw[0][0][1], iw[0][1][1]);
+
+      o = 0;
+      printf("asm a=0x%08x", dbg[o+0]); printf(" ccc a=0x%08x\n", a);
+      printf("asm b=0x%08x", dbg[o+1]); printf(" ccc b=0x%08x\n", b);
+      printf("asm c=0x%08x", dbg[o+2]); printf(" ccc c=0x%08x\n", c);
+      printf("asm d=0x%08x", dbg[o+3]); printf(" ccc d=0x%08x\n", d);
+      printf("asm e=0x%08x", dbg[o+4]); printf(" ccc e=0x%08x\n", e);
+      printf("asm f=0x%08x", dbg[o+5]); printf(" ccc f=0x%08x\n", f);
+      printf("asm g=0x%08x", dbg[o+6]); printf(" ccc g=0x%08x\n", g);
+      printf("asm h=0x%08x", dbg[o+7]); printf(" ccc h=0x%08x\n", h);
+
+      exit(0);
+
       R1(c, d, a, b, g, h, e, f, K[2], iw[0][0][2], iw[0][1][2]);
       R1(b, c, d, a, f, g, h, e, K[3], iw[0][0][3], iw[0][1][3]);
 
