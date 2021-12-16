@@ -294,11 +294,11 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
 /* Message scheduling. Note: 3 words per XMM register. */
 #define SCHED_W_0(round, w0, w1, w2, w3, w4, w5) \
         /* Load (w[i - 16]) => XTMP0 */ \
-        vpshufd $0b10111111, w0, XTMP0; \
-        vpalignr $12, XTMP0, w1, XTMP0; /* XTMP0: xx, w2, w1, w0 */ \
+        vpblendw $0b00110000, w0, w1, XTMP0; \
+        vpshufd $0b11010010, XTMP0, XTMP0; /* XTMP0: xx, w2, w1, w0 */ \
         /* Load (w[i - 13]) => XTMP1 */ \
-        vpshufd $0b10111111, w1, XTMP1; \
-        vpalignr $12, XTMP1, w2, XTMP1; \
+        vpblendw $0b00110000, w1, w2, XTMP1; \
+        vpshufd $0b11010010, XTMP1, XTMP1; \
         /* w[i - 9] == w3 */ \
         /* XMM3 ^ XTMP0 => XTMP0 */ \
         vpxor w3, XTMP0, XTMP0;
@@ -322,6 +322,8 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
         vpsrld $(32-15), XTMP0, XTMP6; \
         vpslld $23, XTMP0, XTMP2; \
         vpsrld $(32-23), XTMP0, XTMP3; \
+        vpblendw $0b00110000, w4, w5, XTMP4; \
+        vpshufd $0b11010010, XTMP4, XTMP4; \
         vpxor XTMP0, XTMP1, XTMP1; \
         vpxor XTMP6, XTMP5, XTMP5; \
         vpxor XTMP3, XTMP2, XTMP2; \
@@ -330,8 +332,6 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
 
 #define SCHED_W_2(round, w0, w1, w2, w3, w4, w5) \
         /* W1 in XMM12 */ \
-        vpshufd $0b10111111, w4, XTMP4; \
-        vpalignr $12, XTMP4, w5, XTMP4; \
         vmovdqa XTMP4, XW_W1_ADDR((round), 0); \
         /* W1 ^ W2 => XTMP1 */ \
         vpxor w0, XTMP4, XTMP1; \
