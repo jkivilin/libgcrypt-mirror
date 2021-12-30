@@ -94,12 +94,14 @@ ELF(.size _gcry_sm3_aarch64_consts,.-_gcry_sm3_aarch64_consts)
 #define t4 w15
 #define t5 w16
 #define t6 w17
-#define t7 w18
 
-#define addr0 x19
-#define addr1 x20
-#define addr2 x21
-#define addr3 x22
+#define k_even w19
+#define k_odd w20
+
+#define addr0 x21
+#define addr1 x22
+#define addr2 x23
+#define addr3 x24
 
 #define W0 v0
 #define W1 v1
@@ -153,45 +155,48 @@ ELF(.size _gcry_sm3_aarch64_consts,.-_gcry_sm3_aarch64_consts)
 #define FF2_3(x, y, z, o, t) \
         eor o, o, t;
 
-#define R(i, a, b, c, d, e, f, g, h, round, widx, wtype, IOP, iop_param) \
-      IOP(1, iop_param); \
-        ldr t5, [RKPTR, #(4*(round))]; \
+#define R(i, a, b, c, d, e, f, g, h, k, K_LOAD, round, widx, wtype, IOP, iop_param) \
+        K_LOAD(round); \
         rolw(t0, a, 12);                              /* rol(a, 12) => t0 */ \
-        ldr t6, [sp, #(wtype##_W1_ADDR(round, widx))]; \
-      IOP(2, iop_param); \
+        ldr t5, [sp, #(wtype##_W1_ADDR(round, widx))]; \
+      IOP(1, iop_param); \
         FF##i##_1(a, b, c, t1, t2); \
-        ldr t7, [sp, #(wtype##_W1W2_ADDR(round, widx))]; \
-        add t5, t5, e; \
-      IOP(3, iop_param); \
+        ldr t6, [sp, #(wtype##_W1W2_ADDR(round, widx))]; \
+        add k, k, e; \
+      IOP(2, iop_param); \
         GG##i##_1(e, f, g, t3, t4); \
         FF##i##_2(a, b, c, t1, t2); \
+      IOP(3, iop_param); \
+        add k, k, t0; \
+        add h, h, t5; \
+        rolw(k, k, 7);                                /* rol (t0 + e + t), 7) => k */ \
       IOP(4, iop_param); \
-        add t5, t5, t0; \
-        add h, h, t6; \
-        rolw(t5, t5, 7);                              /* rol (t0 + e + t), 7) => t5 */ \
-      IOP(5, iop_param); \
-        add d, d, t7;                                 /* w1w2 + d => d */ \
+        add d, d, t6;                                 /* w1w2 + d => d */ \
         GG##i##_2(e, f, g, t3, t4); \
-        add h, h, t5;                                 /* h + w1 + t5 => h */ \
-      IOP(6, iop_param); \
+        add h, h, k;                                  /* h + w1 + k => h */ \
+      IOP(5, iop_param); \
         FF##i##_3(a, b, c, t1, t2); \
-        eor t0, t0, t5;                               /* t5 ^ t0 => t0 */ \
+        eor t0, t0, k;                                /* k ^ t0 => t0 */ \
         GG##i##_3(e, f, g, t3, t4); \
         add d, d, t1;                                 /* FF(a,b,c) + d => d */ \
-      IOP(7, iop_param); \
+      IOP(6, iop_param); \
         add t3, t3, h;                                /* GG(e,f,g) + h => t3 */ \
         add d, d, t0;                                 /* t0 + d => d */ \
         eor h, t3, t3, ror #(32-9); \
-      IOP(8, iop_param); \
+      IOP(7, iop_param); \
         rolw(b, b, 9);                                /* rol(f, 19) => f */ \
         rolw(f, f, 19);                               /* rol(f, 19) => f */ \
-        eor h, h, t3, ror #(32-17);                   /* P0(t6) => h */
+        eor h, h, t3, ror #(32-17);                   /* P0(t6) => h */ \
+      IOP(8, iop_param);
 
-#define R1(a, b, c, d, e, f, g, h, round, widx, wtype, IOP, iop_param) \
-        R(1, ##a, ##b, ##c, ##d, ##e, ##f, ##g, ##h, round, widx, wtype, IOP, iop_param)
+#define R1(a, b, c, d, e, f, g, h, k, K_LOAD, round, widx, wtype, IOP, iop_param) \
+        R(1, ##a, ##b, ##c, ##d, ##e, ##f, ##g, ##h, ##k, K_LOAD, round, widx, wtype, IOP, iop_param)
 
-#define R2(a, b, c, d, e, f, g, h, round, widx, wtype, IOP, iop_param) \
-        R(2, ##a, ##b, ##c, ##d, ##e, ##f, ##g, ##h, round, widx, wtype, IOP, iop_param)
+#define R2(a, b, c, d, e, f, g, h, k, K_LOAD, round, widx, wtype, IOP, iop_param) \
+        R(2, ##a, ##b, ##c, ##d, ##e, ##f, ##g, ##h, ##k, K_LOAD, round, widx, wtype, IOP, iop_param)
+
+#define KP(round) \
+        ldp k_even, k_odd, [RKPTR, #(4*(round))];
 
 /* Input expansion macros. */
 
@@ -397,6 +402,10 @@ _gcry_sm3_transform_aarch64:
   CFI_ADJUST_CFA_OFFSET(16);
   CFI_REG_ON_STACK(21, 0);
   CFI_REG_ON_STACK(22, 8);
+  stp x23, x24, [sp, #-16]!;
+  CFI_ADJUST_CFA_OFFSET(16);
+  CFI_REG_ON_STACK(23, 0);
+  CFI_REG_ON_STACK(24, 8);
   mov RFRAME, sp;
   CFI_DEF_CFA_REGISTER(RFRAME);
 
@@ -433,112 +442,112 @@ _gcry_sm3_transform_aarch64:
 .balign 16
 .Loop:
   /* Transform 0-3 */
-  R1(ra, rb, rc, rd, re, rf, rg, rh, 0, 0, IW, _, 0);
-  R1(rd, ra, rb, rc, rh, re, rf, rg, 1, 1, IW, _, 0);
-  R1(rc, rd, ra, rb, rg, rh, re, rf, 2, 2, IW, _, 0);
-  R1(rb, rc, rd, ra, rf, rg, rh, re, 3, 3, IW, _, 0);
+  R1(ra, rb, rc, rd, re, rf, rg, rh, k_even, KP, 0, 0, IW, _, 0);
+  R1(rd, ra, rb, rc, rh, re, rf, rg, k_odd,  _,  1, 1, IW, _, 0);
+  R1(rc, rd, ra, rb, rg, rh, re, rf, k_even, KP, 2, 2, IW, _, 0);
+  R1(rb, rc, rd, ra, rf, rg, rh, re, k_odd,  _,  3, 3, IW, _, 0);
 
   /* Transform 4-7 + Precalc 12-14 */
-  R1(ra, rb, rc, rd, re, rf, rg, rh, 4, 0, IW, _, 0);
-  R1(rd, ra, rb, rc, rh, re, rf, rg, 5, 1, IW, _, 0);
-  R1(rc, rd, ra, rb, rg, rh, re, rf, 6, 2, IW, SCHED_W_W0W1W2W3W4W5_1, 12);
-  R1(rb, rc, rd, ra, rf, rg, rh, re, 7, 3, IW, SCHED_W_W0W1W2W3W4W5_2, 12);
+  R1(ra, rb, rc, rd, re, rf, rg, rh, k_even, KP, 4, 0, IW, _, 0);
+  R1(rd, ra, rb, rc, rh, re, rf, rg, k_odd,  _,  5, 1, IW, _, 0);
+  R1(rc, rd, ra, rb, rg, rh, re, rf, k_even, KP, 6, 2, IW, SCHED_W_W0W1W2W3W4W5_1, 12);
+  R1(rb, rc, rd, ra, rf, rg, rh, re, k_odd,  _,  7, 3, IW, SCHED_W_W0W1W2W3W4W5_2, 12);
 
   /* Transform 8-11 + Precalc 12-17 */
-  R1(ra, rb, rc, rd, re, rf, rg, rh, 8, 0, IW, SCHED_W_W0W1W2W3W4W5_3, 12);
-  R1(rd, ra, rb, rc, rh, re, rf, rg, 9, 1, IW, SCHED_W_W1W2W3W4W5W0_1, 15);
-  R1(rc, rd, ra, rb, rg, rh, re, rf, 10, 2, IW, SCHED_W_W1W2W3W4W5W0_2, 15);
-  R1(rb, rc, rd, ra, rf, rg, rh, re, 11, 3, IW, SCHED_W_W1W2W3W4W5W0_3, 15);
+  R1(ra, rb, rc, rd, re, rf, rg, rh, k_even, KP, 8, 0, IW, SCHED_W_W0W1W2W3W4W5_3, 12);
+  R1(rd, ra, rb, rc, rh, re, rf, rg, k_odd,  _,  9, 1, IW, SCHED_W_W1W2W3W4W5W0_1, 15);
+  R1(rc, rd, ra, rb, rg, rh, re, rf, k_even, KP, 10, 2, IW, SCHED_W_W1W2W3W4W5W0_2, 15);
+  R1(rb, rc, rd, ra, rf, rg, rh, re, k_odd,  _,  11, 3, IW, SCHED_W_W1W2W3W4W5W0_3, 15);
 
   /* Transform 12-14 + Precalc 18-20 */
-  R1(ra, rb, rc, rd, re, rf, rg, rh, 12, 0, XW, SCHED_W_W2W3W4W5W0W1_1, 18);
-  R1(rd, ra, rb, rc, rh, re, rf, rg, 13, 1, XW, SCHED_W_W2W3W4W5W0W1_2, 18);
-  R1(rc, rd, ra, rb, rg, rh, re, rf, 14, 2, XW, SCHED_W_W2W3W4W5W0W1_3, 18);
+  R1(ra, rb, rc, rd, re, rf, rg, rh, k_even, KP, 12, 0, XW, SCHED_W_W2W3W4W5W0W1_1, 18);
+  R1(rd, ra, rb, rc, rh, re, rf, rg, k_odd,  _,  13, 1, XW, SCHED_W_W2W3W4W5W0W1_2, 18);
+  R1(rc, rd, ra, rb, rg, rh, re, rf, k_even, KP, 14, 2, XW, SCHED_W_W2W3W4W5W0W1_3, 18);
 
   /* Transform 15-17 + Precalc 21-23 */
-  R1(rb, rc, rd, ra, rf, rg, rh, re, 15, 0, XW, SCHED_W_W3W4W5W0W1W2_1, 21);
-  R2(ra, rb, rc, rd, re, rf, rg, rh, 16, 1, XW, SCHED_W_W3W4W5W0W1W2_2, 21);
-  R2(rd, ra, rb, rc, rh, re, rf, rg, 17, 2, XW, SCHED_W_W3W4W5W0W1W2_3, 21);
+  R1(rb, rc, rd, ra, rf, rg, rh, re, k_odd,  _,  15, 0, XW, SCHED_W_W3W4W5W0W1W2_1, 21);
+  R2(ra, rb, rc, rd, re, rf, rg, rh, k_even, KP, 16, 1, XW, SCHED_W_W3W4W5W0W1W2_2, 21);
+  R2(rd, ra, rb, rc, rh, re, rf, rg, k_odd,  _,  17, 2, XW, SCHED_W_W3W4W5W0W1W2_3, 21);
 
   /* Transform 18-20 + Precalc 24-26 */
-  R2(rc, rd, ra, rb, rg, rh, re, rf, 18, 0, XW, SCHED_W_W4W5W0W1W2W3_1, 24)
-  R2(rb, rc, rd, ra, rf, rg, rh, re, 19, 1, XW, SCHED_W_W4W5W0W1W2W3_2, 24)
-  R2(ra, rb, rc, rd, re, rf, rg, rh, 20, 2, XW, SCHED_W_W4W5W0W1W2W3_3, 24)
+  R2(rc, rd, ra, rb, rg, rh, re, rf, k_even, KP, 18, 0, XW, SCHED_W_W4W5W0W1W2W3_1, 24)
+  R2(rb, rc, rd, ra, rf, rg, rh, re, k_odd,  _,  19, 1, XW, SCHED_W_W4W5W0W1W2W3_2, 24)
+  R2(ra, rb, rc, rd, re, rf, rg, rh, k_even, KP, 20, 2, XW, SCHED_W_W4W5W0W1W2W3_3, 24)
 
   /* Transform 21-23 + Precalc 27-29 */
-  R2(rd, ra, rb, rc, rh, re, rf, rg, 21, 0, XW, SCHED_W_W5W0W1W2W3W4_1, 27)
-  R2(rc, rd, ra, rb, rg, rh, re, rf, 22, 1, XW, SCHED_W_W5W0W1W2W3W4_2, 27)
-  R2(rb, rc, rd, ra, rf, rg, rh, re, 23, 2, XW, SCHED_W_W5W0W1W2W3W4_3, 27)
+  R2(rd, ra, rb, rc, rh, re, rf, rg, k_odd,  _,  21, 0, XW, SCHED_W_W5W0W1W2W3W4_1, 27)
+  R2(rc, rd, ra, rb, rg, rh, re, rf, k_even, KP, 22, 1, XW, SCHED_W_W5W0W1W2W3W4_2, 27)
+  R2(rb, rc, rd, ra, rf, rg, rh, re, k_odd,  _,  23, 2, XW, SCHED_W_W5W0W1W2W3W4_3, 27)
 
   /* Transform 24-26 + Precalc 30-32 */
-  R2(ra, rb, rc, rd, re, rf, rg, rh, 24, 0, XW, SCHED_W_W0W1W2W3W4W5_1, 30)
-  R2(rd, ra, rb, rc, rh, re, rf, rg, 25, 1, XW, SCHED_W_W0W1W2W3W4W5_2, 30)
-  R2(rc, rd, ra, rb, rg, rh, re, rf, 26, 2, XW, SCHED_W_W0W1W2W3W4W5_3, 30)
+  R2(ra, rb, rc, rd, re, rf, rg, rh, k_even, KP, 24, 0, XW, SCHED_W_W0W1W2W3W4W5_1, 30)
+  R2(rd, ra, rb, rc, rh, re, rf, rg, k_odd,  _,  25, 1, XW, SCHED_W_W0W1W2W3W4W5_2, 30)
+  R2(rc, rd, ra, rb, rg, rh, re, rf, k_even, KP, 26, 2, XW, SCHED_W_W0W1W2W3W4W5_3, 30)
 
   /* Transform 27-29 + Precalc 33-35 */
-  R2(rb, rc, rd, ra, rf, rg, rh, re, 27, 0, XW, SCHED_W_W1W2W3W4W5W0_1, 33)
-  R2(ra, rb, rc, rd, re, rf, rg, rh, 28, 1, XW, SCHED_W_W1W2W3W4W5W0_2, 33)
-  R2(rd, ra, rb, rc, rh, re, rf, rg, 29, 2, XW, SCHED_W_W1W2W3W4W5W0_3, 33)
+  R2(rb, rc, rd, ra, rf, rg, rh, re, k_odd,  _,  27, 0, XW, SCHED_W_W1W2W3W4W5W0_1, 33)
+  R2(ra, rb, rc, rd, re, rf, rg, rh, k_even, KP, 28, 1, XW, SCHED_W_W1W2W3W4W5W0_2, 33)
+  R2(rd, ra, rb, rc, rh, re, rf, rg, k_odd,  _,  29, 2, XW, SCHED_W_W1W2W3W4W5W0_3, 33)
 
   /* Transform 30-32 + Precalc 36-38 */
-  R2(rc, rd, ra, rb, rg, rh, re, rf, 30, 0, XW, SCHED_W_W2W3W4W5W0W1_1, 36)
-  R2(rb, rc, rd, ra, rf, rg, rh, re, 31, 1, XW, SCHED_W_W2W3W4W5W0W1_2, 36)
-  R2(ra, rb, rc, rd, re, rf, rg, rh, 32, 2, XW, SCHED_W_W2W3W4W5W0W1_3, 36)
+  R2(rc, rd, ra, rb, rg, rh, re, rf, k_even, KP, 30, 0, XW, SCHED_W_W2W3W4W5W0W1_1, 36)
+  R2(rb, rc, rd, ra, rf, rg, rh, re, k_odd,  _,  31, 1, XW, SCHED_W_W2W3W4W5W0W1_2, 36)
+  R2(ra, rb, rc, rd, re, rf, rg, rh, k_even, KP, 32, 2, XW, SCHED_W_W2W3W4W5W0W1_3, 36)
 
   /* Transform 33-35 + Precalc 39-41 */
-  R2(rd, ra, rb, rc, rh, re, rf, rg, 33, 0, XW, SCHED_W_W3W4W5W0W1W2_1, 39)
-  R2(rc, rd, ra, rb, rg, rh, re, rf, 34, 1, XW, SCHED_W_W3W4W5W0W1W2_2, 39)
-  R2(rb, rc, rd, ra, rf, rg, rh, re, 35, 2, XW, SCHED_W_W3W4W5W0W1W2_3, 39)
+  R2(rd, ra, rb, rc, rh, re, rf, rg, k_odd,  _,  33, 0, XW, SCHED_W_W3W4W5W0W1W2_1, 39)
+  R2(rc, rd, ra, rb, rg, rh, re, rf, k_even, KP, 34, 1, XW, SCHED_W_W3W4W5W0W1W2_2, 39)
+  R2(rb, rc, rd, ra, rf, rg, rh, re, k_odd,  _,  35, 2, XW, SCHED_W_W3W4W5W0W1W2_3, 39)
 
   /* Transform 36-38 + Precalc 42-44 */
-  R2(ra, rb, rc, rd, re, rf, rg, rh, 36, 0, XW, SCHED_W_W4W5W0W1W2W3_1, 42)
-  R2(rd, ra, rb, rc, rh, re, rf, rg, 37, 1, XW, SCHED_W_W4W5W0W1W2W3_2, 42)
-  R2(rc, rd, ra, rb, rg, rh, re, rf, 38, 2, XW, SCHED_W_W4W5W0W1W2W3_3, 42)
+  R2(ra, rb, rc, rd, re, rf, rg, rh, k_even, KP, 36, 0, XW, SCHED_W_W4W5W0W1W2W3_1, 42)
+  R2(rd, ra, rb, rc, rh, re, rf, rg, k_odd,  _,  37, 1, XW, SCHED_W_W4W5W0W1W2W3_2, 42)
+  R2(rc, rd, ra, rb, rg, rh, re, rf, k_even, KP, 38, 2, XW, SCHED_W_W4W5W0W1W2W3_3, 42)
 
   /* Transform 39-41 + Precalc 45-47 */
-  R2(rb, rc, rd, ra, rf, rg, rh, re, 39, 0, XW, SCHED_W_W5W0W1W2W3W4_1, 45)
-  R2(ra, rb, rc, rd, re, rf, rg, rh, 40, 1, XW, SCHED_W_W5W0W1W2W3W4_2, 45)
-  R2(rd, ra, rb, rc, rh, re, rf, rg, 41, 2, XW, SCHED_W_W5W0W1W2W3W4_3, 45)
+  R2(rb, rc, rd, ra, rf, rg, rh, re, k_odd,  _,  39, 0, XW, SCHED_W_W5W0W1W2W3W4_1, 45)
+  R2(ra, rb, rc, rd, re, rf, rg, rh, k_even, KP, 40, 1, XW, SCHED_W_W5W0W1W2W3W4_2, 45)
+  R2(rd, ra, rb, rc, rh, re, rf, rg, k_odd,  _,  41, 2, XW, SCHED_W_W5W0W1W2W3W4_3, 45)
 
   /* Transform 42-44 + Precalc 48-50 */
-  R2(rc, rd, ra, rb, rg, rh, re, rf, 42, 0, XW, SCHED_W_W0W1W2W3W4W5_1, 48)
-  R2(rb, rc, rd, ra, rf, rg, rh, re, 43, 1, XW, SCHED_W_W0W1W2W3W4W5_2, 48)
-  R2(ra, rb, rc, rd, re, rf, rg, rh, 44, 2, XW, SCHED_W_W0W1W2W3W4W5_3, 48)
+  R2(rc, rd, ra, rb, rg, rh, re, rf, k_even, KP, 42, 0, XW, SCHED_W_W0W1W2W3W4W5_1, 48)
+  R2(rb, rc, rd, ra, rf, rg, rh, re, k_odd,  _,  43, 1, XW, SCHED_W_W0W1W2W3W4W5_2, 48)
+  R2(ra, rb, rc, rd, re, rf, rg, rh, k_even, KP, 44, 2, XW, SCHED_W_W0W1W2W3W4W5_3, 48)
 
   /* Transform 45-47 + Precalc 51-53 */
-  R2(rd, ra, rb, rc, rh, re, rf, rg, 45, 0, XW, SCHED_W_W1W2W3W4W5W0_1, 51)
-  R2(rc, rd, ra, rb, rg, rh, re, rf, 46, 1, XW, SCHED_W_W1W2W3W4W5W0_2, 51)
-  R2(rb, rc, rd, ra, rf, rg, rh, re, 47, 2, XW, SCHED_W_W1W2W3W4W5W0_3, 51)
+  R2(rd, ra, rb, rc, rh, re, rf, rg, k_odd,  _,  45, 0, XW, SCHED_W_W1W2W3W4W5W0_1, 51)
+  R2(rc, rd, ra, rb, rg, rh, re, rf, k_even, KP, 46, 1, XW, SCHED_W_W1W2W3W4W5W0_2, 51)
+  R2(rb, rc, rd, ra, rf, rg, rh, re, k_odd,  _,  47, 2, XW, SCHED_W_W1W2W3W4W5W0_3, 51)
 
   /* Transform 48-50 + Precalc 54-56 */
-  R2(ra, rb, rc, rd, re, rf, rg, rh, 48, 0, XW, SCHED_W_W2W3W4W5W0W1_1, 54)
-  R2(rd, ra, rb, rc, rh, re, rf, rg, 49, 1, XW, SCHED_W_W2W3W4W5W0W1_2, 54)
-  R2(rc, rd, ra, rb, rg, rh, re, rf, 50, 2, XW, SCHED_W_W2W3W4W5W0W1_3, 54)
+  R2(ra, rb, rc, rd, re, rf, rg, rh, k_even, KP, 48, 0, XW, SCHED_W_W2W3W4W5W0W1_1, 54)
+  R2(rd, ra, rb, rc, rh, re, rf, rg, k_odd,  _,  49, 1, XW, SCHED_W_W2W3W4W5W0W1_2, 54)
+  R2(rc, rd, ra, rb, rg, rh, re, rf, k_even, KP, 50, 2, XW, SCHED_W_W2W3W4W5W0W1_3, 54)
 
   /* Transform 51-53 + Precalc 57-59 */
-  R2(rb, rc, rd, ra, rf, rg, rh, re, 51, 0, XW, SCHED_W_W3W4W5W0W1W2_1, 57)
-  R2(ra, rb, rc, rd, re, rf, rg, rh, 52, 1, XW, SCHED_W_W3W4W5W0W1W2_2, 57)
-  R2(rd, ra, rb, rc, rh, re, rf, rg, 53, 2, XW, SCHED_W_W3W4W5W0W1W2_3, 57)
+  R2(rb, rc, rd, ra, rf, rg, rh, re, k_odd,  _,  51, 0, XW, SCHED_W_W3W4W5W0W1W2_1, 57)
+  R2(ra, rb, rc, rd, re, rf, rg, rh, k_even, KP, 52, 1, XW, SCHED_W_W3W4W5W0W1W2_2, 57)
+  R2(rd, ra, rb, rc, rh, re, rf, rg, k_odd,  _,  53, 2, XW, SCHED_W_W3W4W5W0W1W2_3, 57)
 
   /* Transform 54-56 + Precalc 60-62 */
-  R2(rc, rd, ra, rb, rg, rh, re, rf, 54, 0, XW, SCHED_W_W4W5W0W1W2W3_1, 60)
-  R2(rb, rc, rd, ra, rf, rg, rh, re, 55, 1, XW, SCHED_W_W4W5W0W1W2W3_2, 60)
-  R2(ra, rb, rc, rd, re, rf, rg, rh, 56, 2, XW, SCHED_W_W4W5W0W1W2W3_3, 60)
+  R2(rc, rd, ra, rb, rg, rh, re, rf, k_even, KP, 54, 0, XW, SCHED_W_W4W5W0W1W2W3_1, 60)
+  R2(rb, rc, rd, ra, rf, rg, rh, re, k_odd,  _,  55, 1, XW, SCHED_W_W4W5W0W1W2W3_2, 60)
+  R2(ra, rb, rc, rd, re, rf, rg, rh, k_even, KP, 56, 2, XW, SCHED_W_W4W5W0W1W2W3_3, 60)
 
   /* Transform 57-59 + Precalc 63 */
-  R2(rd, ra, rb, rc, rh, re, rf, rg, 57, 0, XW, SCHED_W_W5W0W1W2W3W4_1, 63)
-  R2(rc, rd, ra, rb, rg, rh, re, rf, 58, 1, XW, SCHED_W_W5W0W1W2W3W4_2, 63)
-  R2(rb, rc, rd, ra, rf, rg, rh, re, 59, 2, XW, SCHED_W_W5W0W1W2W3W4_3, 63)
+  R2(rd, ra, rb, rc, rh, re, rf, rg, k_odd,  _,  57, 0, XW, SCHED_W_W5W0W1W2W3W4_1, 63)
+  R2(rc, rd, ra, rb, rg, rh, re, rf, k_even, KP, 58, 1, XW, SCHED_W_W5W0W1W2W3W4_2, 63)
+  R2(rb, rc, rd, ra, rf, rg, rh, re, k_odd,  _,  59, 2, XW, SCHED_W_W5W0W1W2W3W4_3, 63)
 
   /* Transform 60 */
   subs RNBLKS, RNBLKS, #1;
-  R2(ra, rb, rc, rd, re, rf, rg, rh, 60, 0, XW, _, _);
+  R2(ra, rb, rc, rd, re, rf, rg, rh, k_even, KP, 60, 0, XW, _, _);
   b.eq .Lend;
 
   /* Transform 61-63 + Preload next block */
-  R2(rd, ra, rb, rc, rh, re, rf, rg, 61, 1, XW, LOAD_W_VEC_1, _);
-  R2(rc, rd, ra, rb, rg, rh, re, rf, 62, 2, XW, LOAD_W_VEC_2, _);
-  R2(rb, rc, rd, ra, rf, rg, rh, re, 63, 0, XW, LOAD_W_VEC_3, _);
+  R2(rd, ra, rb, rc, rh, re, rf, rg, k_odd,  _,  61, 1, XW, LOAD_W_VEC_1, _);
+  R2(rc, rd, ra, rb, rg, rh, re, rf, k_even, KP, 62, 2, XW, LOAD_W_VEC_2, _);
+  R2(rb, rc, rd, ra, rf, rg, rh, re, k_odd,  _,  63, 0, XW, LOAD_W_VEC_3, _);
 
   /* Update the chaining variables. */
   ldp t0, t1, [RSTATE, #0];
@@ -547,23 +556,23 @@ _gcry_sm3_transform_aarch64:
   eor rb, rb, t1;
   ldp t4, t5, [RSTATE, #16];
   eor rc, rc, t2;
-  ldp t6, t7, [RSTATE, #24];
+  ldp k_even, k_odd, [RSTATE, #24];
   eor rd, rd, t3;
   stp ra, rb, [RSTATE, #0];
   eor re, re, t4;
   stp rc, rd, [RSTATE, #8];
   eor rf, rf, t5;
   stp re, rf, [RSTATE, #16];
-  eor rg, rg, t6;
-  eor rh, rh, t7;
+  eor rg, rg, k_even;
+  eor rh, rh, k_odd;
   stp rg, rh, [RSTATE, #24];
   b .Loop;
 
 .Lend:
   /* Transform 61-63 */
-  R2(rd, ra, rb, rc, rh, re, rf, rg, 61, 1, XW, _, _);
-  R2(rc, rd, ra, rb, rg, rh, re, rf, 62, 2, XW, _, _);
-  R2(rb, rc, rd, ra, rf, rg, rh, re, 63, 0, XW, _, _);
+  R2(rd, ra, rb, rc, rh, re, rf, rg, k_odd,  _,  61, 1, XW, _, _);
+  R2(rc, rd, ra, rb, rg, rh, re, rf, k_even, KP, 62, 2, XW, _, _);
+  R2(rb, rc, rd, ra, rf, rg, rh, re, k_odd,  _,  63, 0, XW, _, _);
 
   /* Update the chaining variables. */
   ldp t0, t1, [RSTATE, #0];
@@ -576,7 +585,7 @@ _gcry_sm3_transform_aarch64:
   clear_vec(W2);
   eor rc, rc, t2;
   clear_vec(W3);
-  ldp t6, t7, [RSTATE, #24];
+  ldp k_even, k_odd, [RSTATE, #24];
   clear_vec(W4);
   eor rd, rd, t3;
   clear_vec(W5);
@@ -590,9 +599,9 @@ _gcry_sm3_transform_aarch64:
   clear_vec(XTMP3);
   stp re, rf, [RSTATE, #16];
   clear_vec(XTMP4);
-  eor rg, rg, t6;
+  eor rg, rg, k_even;
   clear_vec(XTMP5);
-  eor rh, rh, t7;
+  eor rh, rh, k_odd;
   clear_vec(XTMP6);
   stp rg, rh, [RSTATE, #24];
 
@@ -609,6 +618,10 @@ _gcry_sm3_transform_aarch64:
 
   eor x0, x0, x0; // stack burned
 
+  ldp x23, x24, [sp], #16;
+  CFI_ADJUST_CFA_OFFSET(-16);
+  CFI_RESTORE(x23);
+  CFI_RESTORE(x24);
   ldp x21, x22, [sp], #16;
   CFI_ADJUST_CFA_OFFSET(-16);
   CFI_RESTORE(x21);
