@@ -98,8 +98,11 @@ ELF(.size _gcry_sm3_aarch64_consts,.-_gcry_sm3_aarch64_consts)
 #define k_even w19
 #define k_odd w20
 
-#define addr0 x21
-#define addr1 x22
+#define w1_even w21
+#define w1_odd w22
+
+#define addr0 x23
+#define addr1 x24
 
 #define W0 v0
 #define W1 v1
@@ -155,21 +158,21 @@ ELF(.size _gcry_sm3_aarch64_consts,.-_gcry_sm3_aarch64_consts)
 
 #define R(i, a, b, c, d, e, f, g, h, k, K_LOAD, round, widx, wtype, IOP, iop_param) \
         K_LOAD(round); \
-        ldr t5, [sp, #(wtype##_W1_ADDR(round, widx))]; \
+        W1_LOAD_##wtype##widx(w1, wtype, round, widx); \
         rolw(t0, a, 12);                              /* rol(a, 12) => t0 */ \
       IOP(1, iop_param); \
         FF##i##_1(a, b, c, t1, t2); \
-        ldr t6, [sp, #(wtype##_W1W2_ADDR(round, widx))]; \
+        W1W2_LOAD_##wtype##widx(w1w2, wtype, round, widx); \
         add k, k, e; \
       IOP(2, iop_param); \
         GG##i##_1(e, f, g, t3, t4); \
         FF##i##_2(a, b, c, t1, t2); \
       IOP(3, iop_param); \
         add k, k, t0; \
-        add h, h, t5; \
-        add d, d, t6;                                 /* w1w2 + d => d */ \
-      IOP(4, iop_param); \
+        add h, h, w1_##wtype##widx; \
         rolw(k, k, 7);                                /* rol (t0 + e + t), 7) => k */ \
+      IOP(4, iop_param); \
+        add d, d, w1w2_##wtype##widx;                 /* w1w2 + d => d */ \
         GG##i##_2(e, f, g, t3, t4); \
         add h, h, k;                                  /* h + w1 + k => h */ \
       IOP(5, iop_param); \
@@ -195,6 +198,57 @@ ELF(.size _gcry_sm3_aarch64_consts,.-_gcry_sm3_aarch64_consts)
 
 #define KP(round) \
         ldp k_even, k_odd, [RKPTR, #(4*(round))];
+
+#define LOAD_W_ONE(W, w, wtype, round, widx) \
+        ldr w##_##wtype##widx, [sp, #(wtype##_##W##_ADDR(round, widx))];
+
+#define LOAD_W_PAIR(W, w_even, w_odd, wtype, round, widx) \
+        ldp w_even, w_odd, [sp, #(wtype##_##W##_ADDR(round, widx))];
+
+#define w1_IW0 w1_even
+#define W1_LOAD_IW0(w, wtype, round, widx) LOAD_W_PAIR(W1, w##_IW0, w##_IW1, wtype, round, widx)
+
+#define w1_IW1 w1_odd
+#define W1_LOAD_IW1(w, wtype, round, widx)
+
+#define w1_IW2 w1_even
+#define W1_LOAD_IW2(w, wtype, round, widx) LOAD_W_PAIR(W1, w##_IW2, w##_IW3, wtype, round, widx)
+
+#define w1_IW3 w1_odd
+#define W1_LOAD_IW3(w, wtype, round, widx)
+
+#define w1_XW0 w1_even
+#define W1_LOAD_XW0(w, wtype, round, widx) LOAD_W_PAIR(W1, w##_XW0, w##_XW1, wtype, round, widx)
+
+#define w1_XW1 w1_odd
+#define W1_LOAD_XW1(w, wtype, round, widx)
+
+#define w1_XW2 w1_even
+#define W1_LOAD_XW2(w, wtype, round, widx) LOAD_W_ONE(W1, w, wtype, round, widx)
+
+#define w1w2_even t5
+#define w1w2_odd  t6
+
+#define w1w2_IW0 w1w2_even
+#define W1W2_LOAD_IW0(w, wtype, round, widx) LOAD_W_PAIR(W1W2, w##_IW0, w##_IW1, wtype, round, widx)
+
+#define w1w2_IW1 w1w2_odd
+#define W1W2_LOAD_IW1(w, wtype, round, widx)
+
+#define w1w2_IW2 w1w2_even
+#define W1W2_LOAD_IW2(w, wtype, round, widx) LOAD_W_PAIR(W1W2, w##_IW2, w##_IW3, wtype, round, widx)
+
+#define w1w2_IW3 w1w2_odd
+#define W1W2_LOAD_IW3(w, wtype, round, widx)
+
+#define w1w2_XW0 w1w2_even
+#define W1W2_LOAD_XW0(w, wtype, round, widx) LOAD_W_ONE(W1W2, w, wtype, round, widx)
+
+#define w1w2_XW1 w1w2_odd
+#define W1W2_LOAD_XW1(w, wtype, round, widx) LOAD_W_PAIR(W1W2, w##_XW1, w##_XW2, wtype, round, widx)
+
+#define w1w2_XW2 w1w2_even
+#define W1W2_LOAD_XW2(w, wtype, round, widx)
 
 /* Input expansion macros. */
 
@@ -406,6 +460,10 @@ _gcry_sm3_transform_aarch64:
   CFI_ADJUST_CFA_OFFSET(16);
   CFI_REG_ON_STACK(21, 0);
   CFI_REG_ON_STACK(22, 8);
+  stp x23, x24, [sp, #-16]!;
+  CFI_ADJUST_CFA_OFFSET(16);
+  CFI_REG_ON_STACK(23, 0);
+  CFI_REG_ON_STACK(24, 8);
   mov RFRAME, sp;
   CFI_DEF_CFA_REGISTER(RFRAME);
 
@@ -615,6 +673,10 @@ _gcry_sm3_transform_aarch64:
   mov sp, RFRAME;
   CFI_DEF_CFA_REGISTER(sp);
 
+  ldp x23, x24, [sp], #16;
+  CFI_ADJUST_CFA_OFFSET(-16);
+  CFI_RESTORE(x23);
+  CFI_RESTORE(x24);
   ldp x21, x22, [sp], #16;
   CFI_ADJUST_CFA_OFFSET(-16);
   CFI_RESTORE(x21);
