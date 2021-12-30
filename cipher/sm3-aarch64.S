@@ -220,46 +220,49 @@ ELF(.size _gcry_sm3_aarch64_consts,.-_gcry_sm3_aarch64_consts)
 #define LOAD_W_VEC_1_1() \
         add addr0, sp, #IW_W1_ADDR(0, 0);
 #define LOAD_W_VEC_1_2() \
-        add addr1, sp, #IW_W1_ADDR(4, 0);
-#define LOAD_W_VEC_1_3() \
-        add addr2, sp, #IW_W1_ADDR(8, 0);
-#define LOAD_W_VEC_1_4() \
+        add addr1, sp, #IW_W1_ADDR(4, 0); \
         ld1 {W0.16b}, [RDATA], #16;
-#define LOAD_W_VEC_1_5() \
+#define LOAD_W_VEC_1_3() \
+        add addr2, sp, #IW_W1_ADDR(8, 0); \
         ld1 {W1.16b}, [RDATA], #16;
-#define LOAD_W_VEC_1_6() \
+#define LOAD_W_VEC_1_4() \
         ld1 {W2.16b}, [RDATA], #16;
-#define LOAD_W_VEC_1_7() \
+#define LOAD_W_VEC_1_5() \
         ld1 {W3.16b}, [RDATA], #16;
-#define LOAD_W_VEC_1_8() \
+#define LOAD_W_VEC_1_6() \
         rev32 XTMP0.16b, W0.16b;
-#define LOAD_W_VEC_2_1() \
+#define LOAD_W_VEC_1_7() \
         rev32 XTMP1.16b, W1.16b;
-#define LOAD_W_VEC_2_2() \
+#define LOAD_W_VEC_1_8() \
         rev32 XTMP2.16b, W2.16b;
-#define LOAD_W_VEC_2_3() \
+#define LOAD_W_VEC_2_1() \
         rev32 XTMP3.16b, W3.16b;
-#define LOAD_W_VEC_2_4() \
+#define LOAD_W_VEC_2_2() \
         eor XTMP4.16b, XTMP1.16b, XTMP0.16b;
-#define LOAD_W_VEC_2_5() \
+#define LOAD_W_VEC_2_3() \
         eor XTMP5.16b, XTMP2.16b, XTMP1.16b;
+#define LOAD_W_VEC_2_4() \
+        st1 {XTMP0.16b}, [addr0], #16;
+#define LOAD_W_VEC_2_5() \
+        st1 {XTMP4.16b}, [addr0];
 #define LOAD_W_VEC_2_6() \
-        st1 {XTMP0.16b-XTMP4.16b}, [addr0];
-#define LOAD_W_VEC_2_7() \
         eor XTMP6.16b, XTMP3.16b, XTMP2.16b;
-#define LOAD_W_VEC_2_8() \
+#define LOAD_W_VEC_2_7() \
         ext W0.16b, XTMP0.16b, XTMP0.16b, #8;  /* W0: xx, w0, xx, xx */
+#define LOAD_W_VEC_2_8() \
+        st1 {XTMP1.16b}, [addr1], #16;
 #define LOAD_W_VEC_3_1() \
-        st1 {XTMP1.16b-XTMP5.16b}, [addr1];
+        st1 {XTMP5.16b}, [addr1];
 #define LOAD_W_VEC_3_2() \
         ext W1.16b, XTMP0.16b, XTMP0.16b, #4;  /* W1: xx, w3, w2, w1 */
 #define LOAD_W_VEC_3_3() \
         mov W2.16b, XTMP1.16b;                 /* W2: xx, w6, w5, w4 */
 #define LOAD_W_VEC_3_4() \
-        st1 {XTMP2.16b-XTMP6.16b}, [addr2];
+        st1 {XTMP2.16b}, [addr2], #16;
 #define LOAD_W_VEC_3_5() \
+        st1 {XTMP6.16b}, [addr2];
+#define LOAD_W_VEC_3_6() \
         ext W3.16b, XTMP1.16b, XTMP2.16b, #12; /* W3: xx, w9, w8, w7 */
-#define LOAD_W_VEC_3_6()
 #define LOAD_W_VEC_3_7() \
         ext W4.16b, XTMP2.16b, XTMP3.16b, #8;  /* W4: xx, w12, w11, w10 */
 #define LOAD_W_VEC_3_8() \
