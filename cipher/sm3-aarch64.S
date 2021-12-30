@@ -294,7 +294,7 @@ ELF(.size _gcry_sm3_aarch64_consts,.-_gcry_sm3_aarch64_consts)
         /* w[i - 3] == w5 */ \
         /* rol(XMM5, 15) ^ XTMP0 => XTMP0 */ \
         /* rol(XTMP5, 7) => XTMP1 */ \
-        add addr3, sp, #XW_W1_ADDR((round), 0); \
+        add addr0, sp, #XW_W1_ADDR((round), 0); \
         shl XTMP2.4s, w5.4s, #15;
 #define SCHED_W_1_7(round, w0, w1, w2, w3, w4, w5) \
         shl XTMP1.4s, XTMP5.4s, #7;
@@ -331,9 +331,10 @@ ELF(.size _gcry_sm3_aarch64_consts,.-_gcry_sm3_aarch64_consts)
 #define SCHED_W_3_5(round, w0, w1, w2, w3, w4, w5) \
         /* W1 ^ W2 => XTMP1 */ \
         eor XTMP6.16b, XTMP2.16b, w0.16b;
-#define SCHED_W_3_6(round, w0, w1, w2, w3, w4, w5)
+#define SCHED_W_3_6(round, w0, w1, w2, w3, w4, w5) \
+        st1 { XTMP2.16b }, [addr0], #16;
 #define SCHED_W_3_7(round, w0, w1, w2, w3, w4, w5) \
-        st1 { XTMP2.16b-XTMP6.16b }, [addr3];
+        st1 { XTMP6.16b }, [addr0];
 #define SCHED_W_3_8(round, w0, w1, w2, w3, w4, w5)
 
 #define SCHED_W_W0W1W2W3W4W5_1(iop_num, round) \
