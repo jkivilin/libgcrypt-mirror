@@ -100,8 +100,6 @@ ELF(.size _gcry_sm3_aarch64_consts,.-_gcry_sm3_aarch64_consts)
 
 #define addr0 x21
 #define addr1 x22
-#define addr2 x23
-#define addr3 x24
 
 #define W0 v0
 #define W1 v1
@@ -110,13 +108,13 @@ ELF(.size _gcry_sm3_aarch64_consts,.-_gcry_sm3_aarch64_consts)
 #define W4 v4
 #define W5 v5
 
-#define XTMP0 v16
-#define XTMP1 v6
-#define XTMP2 v18
-#define XTMP3 v20
-#define XTMP4 v17
-#define XTMP5 v7
-#define XTMP6 v19
+#define XTMP0 v6
+#define XTMP1 v7
+#define XTMP2 v16
+#define XTMP3 v17
+#define XTMP4 v18
+#define XTMP5 v19
+#define XTMP6 v20
 
 /* Helper macros. */
 
@@ -169,9 +167,9 @@ ELF(.size _gcry_sm3_aarch64_consts,.-_gcry_sm3_aarch64_consts)
       IOP(3, iop_param); \
         add k, k, t0; \
         add h, h, t5; \
-        rolw(k, k, 7);                                /* rol (t0 + e + t), 7) => k */ \
-      IOP(4, iop_param); \
         add d, d, t6;                                 /* w1w2 + d => d */ \
+      IOP(4, iop_param); \
+        rolw(k, k, 7);                                /* rol (t0 + e + t), 7) => k */ \
         GG##i##_2(e, f, g, t3, t4); \
         add h, h, k;                                  /* h + w1 + k => h */ \
       IOP(5, iop_param); \
@@ -222,7 +220,6 @@ ELF(.size _gcry_sm3_aarch64_consts,.-_gcry_sm3_aarch64_consts)
 #define LOAD_W_VEC_1_2() \
         add addr1, sp, #IW_W1_ADDR(4, 0);
 #define LOAD_W_VEC_1_3() \
-        add addr2, sp, #IW_W1_ADDR(8, 0); \
         ld1 {W0.16b}, [RDATA], #16;
 #define LOAD_W_VEC_1_4() \
         ld1 {W1.16b}, [RDATA], #16;
@@ -245,7 +242,8 @@ ELF(.size _gcry_sm3_aarch64_consts,.-_gcry_sm3_aarch64_consts)
 #define LOAD_W_VEC_2_5() \
         st1 {XTMP0.16b}, [addr0], #16;
 #define LOAD_W_VEC_2_6() \
-        st1 {XTMP4.16b}, [addr0];
+        st1 {XTMP4.16b}, [addr0]; \
+        add addr0, sp, #IW_W1_ADDR(8, 0);
 #define LOAD_W_VEC_2_7() \
         eor XTMP6.16b, XTMP3.16b, XTMP2.16b;
 #define LOAD_W_VEC_2_8() \
@@ -262,9 +260,9 @@ ELF(.size _gcry_sm3_aarch64_consts,.-_gcry_sm3_aarch64_consts)
 #define LOAD_W_VEC_3_5() \
         ext W4.16b, XTMP2.16b, XTMP3.16b, #8;  /* W4: xx, w12, w11, w10 */
 #define LOAD_W_VEC_3_6() \
-        st1 {XTMP2.16b}, [addr2], #16;
+        st1 {XTMP2.16b}, [addr0], #16;
 #define LOAD_W_VEC_3_7() \
-        st1 {XTMP6.16b}, [addr2];
+        st1 {XTMP6.16b}, [addr0];
 #define LOAD_W_VEC_3_8() \
         ext W5.16b, XTMP3.16b, XTMP3.16b, #4;  /* W5: xx, w15, w14, w13 */
 
@@ -330,11 +328,10 @@ ELF(.size _gcry_sm3_aarch64_consts,.-_gcry_sm3_aarch64_consts)
         ext XTMP2.16b, XTMP2.16b, w5.16b, #12;
 #define SCHED_W_3_5(round, w0, w1, w2, w3, w4, w5) \
         /* W1 ^ W2 => XTMP1 */ \
-        eor XTMP6.16b, XTMP2.16b, w0.16b;
-#define SCHED_W_3_6(round, w0, w1, w2, w3, w4, w5) \
-        st1 { XTMP2.16b }, [addr0], #16;
+        eor XTMP3.16b, XTMP2.16b, w0.16b;
+#define SCHED_W_3_6(round, w0, w1, w2, w3, w4, w5)
 #define SCHED_W_3_7(round, w0, w1, w2, w3, w4, w5) \
-        st1 { XTMP6.16b }, [addr0];
+        st1 { XTMP2.16b-XTMP3.16b }, [addr0];
 #define SCHED_W_3_8(round, w0, w1, w2, w3, w4, w5)
 
 #define SCHED_W_W0W1W2W3W4W5_1(iop_num, round) \
@@ -409,10 +406,6 @@ _gcry_sm3_transform_aarch64:
   CFI_ADJUST_CFA_OFFSET(16);
   CFI_REG_ON_STACK(21, 0);
   CFI_REG_ON_STACK(22, 8);
-  stp x23, x24, [sp, #-16]!;
-  CFI_ADJUST_CFA_OFFSET(16);
-  CFI_REG_ON_STACK(23, 0);
-  CFI_REG_ON_STACK(24, 8);
   mov RFRAME, sp;
   CFI_DEF_CFA_REGISTER(RFRAME);
 
@@ -614,21 +607,14 @@ _gcry_sm3_transform_aarch64:
 
   /* Clear message expansion area */
   add addr0, sp, #STACK_W;
-  add addr1, sp, #(STACK_W + 4 * 16);
-  add addr2, sp, #(STACK_W + 8 * 16);
+  eor x0, x0, x0; // stack burned
+  st1 {W0.16b-W3.16b}, [addr0], #64;
+  st1 {W0.16b-W3.16b}, [addr0], #64;
   st1 {W0.16b-W3.16b}, [addr0];
-  st1 {W0.16b-W3.16b}, [addr1];
-  st1 {W0.16b-W3.16b}, [addr2];
 
   mov sp, RFRAME;
   CFI_DEF_CFA_REGISTER(sp);
 
-  eor x0, x0, x0; // stack burned
-
-  ldp x23, x24, [sp], #16;
-  CFI_ADJUST_CFA_OFFSET(-16);
-  CFI_RESTORE(x23);
-  CFI_RESTORE(x24);
   ldp x21, x22, [sp], #16;
   CFI_ADJUST_CFA_OFFSET(-16);
   CFI_RESTORE(x21);
