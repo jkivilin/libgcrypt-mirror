@@ -1635,19 +1635,47 @@ _gcry_aes_xts_enc_armv8_ce:
 
   cbz x4, .Lxts_enc_skip
 
+  add x8, sp, #-64;
+  add sp, sp, #-128;
+  CFI_ADJUST_CFA_OFFSET(128);
+
   /* load tweak */
   ld1 {v0.16b}, [x3]
 
-  /* load gfmul mask */
-  mov x6, #0x87
-  mov x7, #0x01
-  mov v16.D[0], x6
-  mov v16.D[1], x7
+  st1 {v8.16b-v11.16b}, [sp]; /* store callee saved registers */
+  st1 {v12.16b-v15.16b}, [x8]; /* store callee saved registers */
+
+#define XTS_LOAD_CONST() \
+    /* load gfmul constants */ \
+    mov x6, #0x87; \
+    mov w12, #((13 << 8) | 12); \
+    movi v9.16b, #0xff; \
+    mov w13, #((5 << 8) | 4); \
+    movi v8.16b, #0; \
+    mov x7, #0x01; \
+    movk w12, #((15 << 8) | 14), lsl #16; \
+    dup v16.2d, x6; \
+    movk w13, #((7 << 8) | 6), lsl #16; \
+    ins v9.S[1], w12; \
+    ins v16.D[1], x7; \
+    ins v8.S[1], w6; \
+    ins v9.S[2], w13; \
+    tbl v10.16b, {v0.16b}, v9.16b;
+
+  XTS_LOAD_CONST();
 
   aes_preload_keys(x0, w5);
+  eor vklast.16b, vklast.16b, vk0.16b;
 
   b.eq .Lxts_ecry_entry_192
   b.hi .Lxts_ecry_entry_256
+
+#define tweak_clmul(shift, out, tweak, hi_tweak, gfmul_const, tmp1, tmp2) \
+    ushr tmp2.4s, hi_tweak.4s, #(32 - (shift)); \
+    shl out.2d, tweak.2d, #(shift); \
+    pmull tmp1.1q, tmp2.1d, gfmul_const.1d; \
+    zip2 tmp1.2d, tmp1.2d, tmp2.2d; \
+    eor out.16b, out.16b, tmp1.16b;
 
 #define XTS_CRYPT(bits, ed, mcimc) \
   .Lxts_##ed##cry_entry_##bits: \
@@ -1655,50 +1683,52 @@ _gcry_aes_xts_enc_armv8_ce:
     b.lo .Lxts_##ed##cry_loop_##bits; \
     \
   .Lxts_##ed##cry_loop4_##bits: \
+    ld1 {v1.16b-v4.16b}, [x2], #64; /* load plaintext */ \
     \
-    ext v4.16b, v0.16b, v0.16b, #8; \
+    mov v11.16b, v0.16b; \
+    ushr v12.4s, v10.4s, #(32 - (1)); \
+    ushr v13.4s, v10.4s, #(32 - (2)); \
+    ushr v14.4s, v10.4s, #(32 - (3)); \
+    ushr v15.4s, v10.4s, #(32 - (4)); \
+    pmull v5.1q, v12.1d, v8.1d; \
+    pmull v6.1q, v13.1d, v8.1d; \
+    pmull v7.1q, v14.1d, v8.1d; \
+    pmull v0.1q, v15.1d, v8.1d; \
+    zip2 v5.2d, v5.2d, v12.2d; \
+    zip2 v6.2d, v6.2d, v13.2d; \
+    zip2 v7.2d, v7.2d, v14.2d; \
+    zip2 v0.2d, v0.2d, v15.2d; \
+    shl v12.2d, v11.2d, #(1); \
+    shl v13.2d, v11.2d, #(2); \
+    shl v14.2d, v11.2d, #(3); \
+    shl v15.2d, v11.2d, #(4); \
+    eor v5.16b, v5.16b, v12.16b; \
+    eor v6.16b, v6.16b, v12.16b; \
+    eor v7.16b, v7.16b, v12.16b; \
+    eor v0.16b, v0.16b, v12.16b; \
     \
-    sshr v2.2d, v4.2d, #63; \
-    add v5.2d, v0.2d, v0.2d; \
-    and v2.16b, v2.16b, v16.16b; \
-    add v4.2d, v4.2d, v4.2d; \
-    eor v5.16b, v5.16b, v2.16b; \
-    \
-    sshr v2.2d, v4.2d, #63; \
-    add v6.2d, v5.2d, v5.2d; \
-    and v2.16b, v2.16b, v16.16b; \
-    add v4.2d, v4.2d, v4.2d; \
-    eor v6.16b, v6.16b, v2.16b; \
-    \
-    sshr v2.2d, v4.2d, #63; \
-    add v7.2d, v6.2d, v6.2d; \
-    and v2.16b, v2.16b, v16.16b; \
-    add v4.2d, v4.2d, v4.2d; \
-    eor v7.16b, v7.16b, v2.16b; \
-    \
-    sshr v2.2d, v4.2d, #63; \
-    add v3.2d, v7.2d, v7.2d; \
-    and v2.16b, v2.16b, v16.16b; \
-    add v4.2d, v4.2d, v4.2d; \
-    eor v3.16b, v3.16b, v2.16b; \
-    ld1 {v1.16b-v2.16b}, [x2], #32; /* load plaintext */ \
-    st1 {v3.16b}, [x3]; \
+    cmp x4, #8; \
     sub x4, x4, #4; \
-    eor v1.16b, v1.16b, v0.16b; \
     \
-    ld1 {v3.16b-v4.16b}, [x2], #32; /* load plaintext */ \
-    cmp x4, #4; \
+    eor v1.16b, v1.16b, v11.16b; \
     eor v2.16b, v2.16b, v5.16b; \
     eor v3.16b, v3.16b, v6.16b; \
     eor v4.16b, v4.16b, v7.16b; \
     \
-    do_aes_4_##bits(ed, mcimc, v1, v2, v3, v4); \
+    eor v11.16b, v11.16b, vk0.16b; \
+    eor v5.16b, v5.16b, vk0.16b; \
+    eor v6.16b, v6.16b, vk0.16b; \
+    eor v7.16b, v7.16b, vk0.16b; \
     \
-    eor v1.16b, v1.16b, v0.16b; \
-    ld1 {v0.16b}, [x3]; \
-    eor v2.16b, v2.16b, v5.16b; \
-    eor v3.16b, v3.16b, v6.16b; \
-    eor v4.16b, v4.16b, v7.16b; \
+    tbl v10.16b, {v0.16b}, v9.16b; \
+    \
+    do_aes_4_part1_multikey(ed, mcimc, v1, v2, v3, v4, v11, v5, v6, v7); \
+    eor v11.16b, v11.16b, vklast.16b; \
+    eor v5.16b, v5.16b, vklast.16b; \
+    eor v6.16b, v6.16b, vklast.16b; \
+    eor v7.16b, v7.16b, vklast.16b; \
+    do_aes_4_part2_##bits(ed, mcimc, v1, v2, v3, v4, v1, v2, v3, v4, v11, v5, v6, v7); \
+    \
     st1 {v1.16b-v4.16b}, [x1], #64; /* store plaintext */ \
     \
     b.hs .Lxts_##ed##cry_loop4_##bits; \
@@ -1711,17 +1741,17 @@ _gcry_aes_xts_enc_armv8_ce:
     \
   .Lxts_##ed##cry_loop_##bits: \
     \
-    ld1 {v1.16b}, [x2], #16; /* load plaintext */ \
-    ext v3.16b, v0.16b, v0.16b, #8; \
-    mov v2.16b, v0.16b; \
-    sshr v3.2d, v3.2d, #63; \
-    add v0.2d, v0.2d, v0.2d; \
-    and v3.16b, v3.16b, v16.16b; \
-    eor v1.16b, v1.16b, v2.16b; \
-    eor v0.16b, v0.16b, v3.16b; \
-    sub x4, x4, #1; \
+    mov v4.16b, v0.16b; \
     \
-    do_aes_one##bits(ed, mcimc, v1, v1, vk0); \
+    ld1 {v1.16b}, [x2], #16; /* load plaintext */ \
+    eor v2.16b, v0.16b, vk0.16b; \
+    tweak_clmul(1, v0, v0, v10, v8, v11, v12); \
+    sub x4, x4, #1; \
+    tbl v10.16b, {v0.16b}, v9.16b; \
+    \
+    do_aes_one_part1(ed, mcimc, v1, v2); \
+    eor v2.16b, v2.16b, vklast.16b; \
+    do_aes_one_part2_##bits(ed, mcimc, v1, __, __); \
     \
     eor v1.16b, v1.16b, v2.16b; \
     st1 {v1.16b}, [x1], #16; /* store ciphertext */ \
@@ -1734,6 +1764,8 @@ _gcry_aes_xts_enc_armv8_ce:
   XTS_CRYPT(256, e, mc)
 
 .Lxts_ecry_done:
+  ld1 {v8.16b-v11.16b}, [sp]; /* restore callee saved registers */
+  ld1 {v12.16b-v15.16b}, [x8]; /* restore callee saved registers */
   aes_clear_keys(w5)
 
   st1 {v0.16b}, [x3] /* store tweak */
@@ -1741,6 +1773,9 @@ _gcry_aes_xts_enc_armv8_ce:
   CLEAR_REG(v0)
   CLEAR_REG(v1)
   CLEAR_REG(v2)
+
+  add sp, sp, #128;
+  CFI_ADJUST_CFA_OFFSET(-128);
 
 .Lxts_enc_skip:
   ret
@@ -1773,16 +1808,20 @@ _gcry_aes_xts_dec_armv8_ce:
 
   cbz x4, .Lxts_dec_skip
 
+  add x8, sp, #-64;
+  add sp, sp, #-128;
+  CFI_ADJUST_CFA_OFFSET(128);
+
   /* load tweak */
   ld1 {v0.16b}, [x3]
 
-  /* load gfmul mask */
-  mov x6, #0x87
-  mov x7, #0x01
-  mov v16.D[0], x6
-  mov v16.D[1], x7
+  st1 {v8.16b-v11.16b}, [sp]; /* store callee saved registers */
+  st1 {v12.16b-v15.16b}, [x8]; /* store callee saved registers */
+
+  XTS_LOAD_CONST();
 
   aes_preload_keys(x0, w5);
+  eor vklast.16b, vklast.16b, vk0.16b;
 
   b.eq .Lxts_dcry_entry_192
   b.hi .Lxts_dcry_entry_256
@@ -1792,8 +1831,11 @@ _gcry_aes_xts_dec_armv8_ce:
   XTS_CRYPT(256, d, imc)
 
 #undef XTS_CRYPT
+#undef XTS_LOAD_CONST
 
 .Lxts_dcry_done:
+  ld1 {v8.16b-v11.16b}, [sp]; /* restore callee saved registers */
+  ld1 {v12.16b-v15.16b}, [x8]; /* restore callee saved registers */
   aes_clear_keys(w5)
 
   st1 {v0.16b}, [x3] /* store tweak */
@@ -1801,6 +1843,9 @@ _gcry_aes_xts_dec_armv8_ce:
   CLEAR_REG(v0)
   CLEAR_REG(v1)
   CLEAR_REG(v2)
+
+  add sp, sp, #128;
+  CFI_ADJUST_CFA_OFFSET(-128);
 
 .Lxts_dec_skip:
   ret
