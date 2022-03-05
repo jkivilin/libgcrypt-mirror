@@ -106,7 +106,7 @@ extern void _gcry_aes_aesni_xts_crypt (void *context, unsigned char *tweak,
 #endif
 
 #ifdef USE_VAES
-/* VAES (AMD64) accelerated implementation of AES */
+/* VAES/AVX2 (AMD64) accelerated implementation of AES */
 
 extern void _gcry_aes_vaes_cfb_dec (void *context, unsigned char *iv,
 				    void *outbuf_arg, const void *inbuf_arg,
@@ -126,6 +126,38 @@ extern size_t _gcry_aes_vaes_ocb_crypt (gcry_cipher_hd_t c, void *outbuf_arg,
 extern void _gcry_aes_vaes_xts_crypt (void *context, unsigned char *tweak,
 				      void *outbuf_arg, const void *inbuf_arg,
 				      size_t nblocks, int encrypt);
+#endif
+
+#ifdef USE_VAES_AVX512
+/* VAES/AVX512 (AMD64) accelerated implementation of AES */
+
+extern void _gcry_aes_vaes_avx512_cfb_dec (void *context, unsigned char *iv,
+					   void *outbuf_arg,
+					   const void *inbuf_arg,
+					   size_t nblocks);
+extern void _gcry_aes_vaes_avx512_cbc_dec (void *context, unsigned char *iv,
+					   void *outbuf_arg,
+					   const void *inbuf_arg,
+					   size_t nblocks);
+extern void _gcry_aes_vaes_avx512_ctr_enc (void *context, unsigned char *ctr,
+					   void *outbuf_arg,
+					   const void *inbuf_arg,
+					   size_t nblocks);
+extern void _gcry_aes_vaes_avx512_ctr32le_enc (void *context,
+					       unsigned char *ctr,
+					       void *outbuf_arg,
+					       const void *inbuf_arg,
+					       size_t nblocks);
+extern size_t _gcry_aes_vaes_avx512_ocb_crypt (gcry_cipher_hd_t c,
+					       void *outbuf_arg,
+					       const void *inbuf_arg,
+					       size_t nblocks,
+					       int encrypt);
+extern void _gcry_aes_vaes_avx512_xts_crypt (void *context,
+					     unsigned char *tweak,
+					     void *outbuf_arg,
+					     const void *inbuf_arg,
+					     size_t nblocks, int encrypt);
 #endif
 
 #ifdef USE_SSSE3
@@ -517,16 +549,30 @@ do_setkey (RIJNDAEL_context *ctx, const byte *key, const unsigned keylen,
       bulk_ops->xts_crypt = _gcry_aes_aesni_xts_crypt;
 
 #ifdef USE_VAES
-      if ((hwfeatures & HWF_INTEL_VAES_VPCLMUL) &&
-	  (hwfeatures & HWF_INTEL_AVX2))
+      if ((hwfeatures & HWF_INTEL_VAES_VPCLMUL)
+	  && (hwfeatures & HWF_INTEL_AVX2))
 	{
-	  /* Setup VAES bulk encryption routines.  */
+	  /* Setup VAES/AVX2 bulk encryption routines.  */
 	  bulk_ops->cfb_dec = _gcry_aes_vaes_cfb_dec;
 	  bulk_ops->cbc_dec = _gcry_aes_vaes_cbc_dec;
 	  bulk_ops->ctr_enc = _gcry_aes_vaes_ctr_enc;
 	  bulk_ops->ctr32le_enc = _gcry_aes_vaes_ctr32le_enc;
 	  bulk_ops->ocb_crypt = _gcry_aes_vaes_ocb_crypt;
 	  bulk_ops->xts_crypt = _gcry_aes_vaes_xts_crypt;
+	}
+#endif
+
+#ifdef USE_VAES_AVX512
+      if ((hwfeatures & HWF_INTEL_VAES_VPCLMUL)
+	  && (hwfeatures & HWF_INTEL_AVX512))
+	{
+	  /* Setup VAES/AVX512 bulk encryption routines.  */
+	  //bulk_ops->cfb_dec = _gcry_aes_vaes_cfb_dec;
+	  //bulk_ops->cbc_dec = _gcry_aes_vaes_avx512_cbc_dec;
+	  //bulk_ops->ctr_enc = _gcry_aes_vaes_ctr_enc;
+	  //bulk_ops->ctr32le_enc = _gcry_aes_vaes_ctr32le_enc;
+	  //bulk_ops->ocb_crypt = _gcry_aes_vaes_ocb_crypt;
+	  //bulk_ops->xts_crypt = _gcry_aes_vaes_xts_crypt;
 	}
 #endif
     }

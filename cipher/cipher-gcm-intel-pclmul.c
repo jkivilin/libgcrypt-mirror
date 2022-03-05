@@ -553,7 +553,7 @@ _gcry_ghash_setup_intel_pclmul (gcry_cipher_hd_t c)
                 : [h_table] "r" (c->u_mode.gcm.gcm_table)
                 : "memory");
 
-  gfmul_pclmul (); /* H³<<<1•H⁴ => H⁸ */
+  gfmul_pclmul (); /* H⁴<<<1•H⁴ => H⁸ */
 
   asm volatile ("movdqu %%xmm1, 6*16(%[h_table])\n\t"
                 :

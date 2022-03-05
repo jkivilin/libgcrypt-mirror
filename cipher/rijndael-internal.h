@@ -89,7 +89,7 @@
 # endif
 #endif /* ENABLE_AESNI_SUPPORT */
 
-/* USE_VAES inidicates whether to compile with Intel VAES code.  */
+/* USE_VAES inidicates whether to compile with Intel VAES/AVX2 code.  */
 #undef USE_VAES
 #if (defined(HAVE_COMPATIBLE_GCC_AMD64_PLATFORM_AS) || \
      defined(HAVE_COMPATIBLE_GCC_WIN64_PLATFORM_AS)) && \
@@ -97,6 +97,14 @@
      defined(HAVE_GCC_INLINE_ASM_VAES_VPCLMUL) && \
      defined(USE_AESNI)
 # define USE_VAES 1
+#endif
+
+/* USE_VAES_AVX512 inidicates whether to compile with Intel VAES/AVX512
+   code.  */
+#undef USE_VAES_AVX512
+#if defined(USE_VAES) && defined(ENABLE_AVX512_SUPPORT) && \
+    defined(HAVE_GCC_INLINE_ASM_AVX512)
+# define USE_VAES_AVX512 1
 #endif
 
 /* USE_ARM_CE indicates whether to enable ARMv8 Crypto Extension assembly
