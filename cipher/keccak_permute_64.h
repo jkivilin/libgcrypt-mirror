@@ -21,271 +21,313 @@
  * implementation by Ronny Van Keer from SUPERCOP toolkit package.
  */
 
+#define Aba "xmm0"
+#define Abe "xmm1"
+#define Abi "xmm2"
+#define Abo "xmm3"
+#define Abu "xmm4"
+#define Aga "xmm5"
+#define Age "xmm6"
+#define Agi "xmm7"
+#define Ago "xmm8"
+#define Agu "xmm9"
+#define Aka "xmm10"
+#define Ake "xmm11"
+#define Aki "xmm12"
+#define Ako "xmm13"
+#define Aku "xmm14"
+#define Ama "xmm15"
+#define Ame "xmm16"
+#define Ami "xmm17"
+#define Amo "xmm18"
+#define Amu "xmm19"
+#define Asa "xmm20"
+#define Ase "xmm21"
+#define Asi "xmm22"
+#define Aso "xmm23"
+#define Asu "xmm24"
+#define BCa "xmm25"
+#define BCe "xmm26"
+#define BCi "xmm27"
+#define BCo "xmm28"
+#define BCu "xmm29"
+#define Tp0 "xmm30"
+#define Tp1 "xmm31"
+
+#define Eba Aba
+#define Ebe Age
+#define Ebi Aki
+#define Ebo Amo
+#define Ebu Asu
+#define Ega Abo
+#define Ege Agu
+#define Egi Aka
+#define Ego Ame
+#define Egu Asi
+#define Eka Abe
+#define Eke Agi
+#define Eki Ako
+#define Eko Amu
+#define Eku Asa
+#define Ema Abu
+#define Eme Aga
+#define Emi Ake
+#define Emo Ami
+#define Emu Aso
+#define Esa Abi
+#define Ese Ago
+#define Esi Aku
+#define Eso Ama
+#define Esu Ase
+
 /* Function that computes the Keccak-f[1600] permutation on the given state. */
 static unsigned int
 KECCAK_F1600_PERMUTE_FUNC_NAME(KECCAK_STATE *hd)
 {
   const u64 *round_consts = _gcry_keccak_round_consts_64bit;
   const u64 *round_consts_end = _gcry_keccak_round_consts_64bit + 24;
-  u64 Aba, Abe, Abi, Abo, Abu;
-  u64 Aga, Age, Agi, Ago, Agu;
-  u64 Aka, Ake, Aki, Ako, Aku;
-  u64 Ama, Ame, Ami, Amo, Amu;
-  u64 Asa, Ase, Asi, Aso, Asu;
-  u64 BCa, BCe, BCi, BCo, BCu;
-  u64 Da, De, Di, Do, Du;
-  u64 Eba, Ebe, Ebi, Ebo, Ebu;
-  u64 Ega, Ege, Egi, Ego, Egu;
-  u64 Eka, Eke, Eki, Eko, Eku;
-  u64 Ema, Eme, Emi, Emo, Emu;
-  u64 Esa, Ese, Esi, Eso, Esu;
   u64 *state = hd->u.state64;
 
-  Aba = state[0];
-  Abe = state[1];
-  Abi = state[2];
-  Abo = state[3];
-  Abu = state[4];
-  Aga = state[5];
-  Age = state[6];
-  Agi = state[7];
-  Ago = state[8];
-  Agu = state[9];
-  Aka = state[10];
-  Ake = state[11];
-  Aki = state[12];
-  Ako = state[13];
-  Aku = state[14];
-  Ama = state[15];
-  Ame = state[16];
-  Ami = state[17];
-  Amo = state[18];
-  Amu = state[19];
-  Asa = state[20];
-  Ase = state[21];
-  Asi = state[22];
-  Aso = state[23];
-  Asu = state[24];
+#define LOAD_VMOVQ(reg, mem64) asm volatile("vmovq %0, %%"reg::"m"(mem64):"memory")
+  LOAD_VMOVQ(Aba, state[0]);
+  LOAD_VMOVQ(Abe, state[1]);
+  LOAD_VMOVQ(Abi, state[2]);
+  LOAD_VMOVQ(Abo, state[3]);
+  LOAD_VMOVQ(Abu, state[4]);
+  LOAD_VMOVQ(Aga, state[5]);
+  LOAD_VMOVQ(Age, state[6]);
+  LOAD_VMOVQ(Agi, state[7]);
+  LOAD_VMOVQ(Ago, state[8]);
+  LOAD_VMOVQ(Agu, state[9]);
+  LOAD_VMOVQ(Aka, state[10]);
+  LOAD_VMOVQ(Ake, state[11]);
+  LOAD_VMOVQ(Aki, state[12]);
+  LOAD_VMOVQ(Ako, state[13]);
+  LOAD_VMOVQ(Aku, state[14]);
+  LOAD_VMOVQ(Ama, state[15]);
+  LOAD_VMOVQ(Ame, state[16]);
+  LOAD_VMOVQ(Ami, state[17]);
+  LOAD_VMOVQ(Amo, state[18]);
+  LOAD_VMOVQ(Amu, state[19]);
+  LOAD_VMOVQ(Asa, state[20]);
+  LOAD_VMOVQ(Ase, state[21]);
+  LOAD_VMOVQ(Asi, state[22]);
+  LOAD_VMOVQ(Aso, state[23]);
+  LOAD_VMOVQ(Asu, state[24]);
 
   do
     {
-      /* prepareTheta */
-      BCa = Aba ^ Aga ^ Aka ^ Ama ^ Asa;
-      BCe = Abe ^ Age ^ Ake ^ Ame ^ Ase;
-      BCi = Abi ^ Agi ^ Aki ^ Ami ^ Asi;
-      BCo = Abo ^ Ago ^ Ako ^ Amo ^ Aso;
-      BCu = Abu ^ Agu ^ Aku ^ Amu ^ Asu;
-
-      /* thetaRhoPiChiIotaPrepareTheta(round  , A, E) */
-      Da = BCu ^ ROL64(BCe, 1);
-      De = BCa ^ ROL64(BCi, 1);
-      Di = BCe ^ ROL64(BCo, 1);
-      Do = BCi ^ ROL64(BCu, 1);
-      Du = BCo ^ ROL64(BCa, 1);
-
-      Aba ^= Da;
-      BCa = Aba;
-      Age ^= De;
-      BCe = ROL64(Age, 44);
-      Aki ^= Di;
-      BCi = ROL64(Aki, 43);
-      Amo ^= Do;
-      BCo = ROL64(Amo, 21);
-      Asu ^= Du;
-      BCu = ROL64(Asu, 14);
-      Eba = BCa ^ ANDN64(BCe, BCi);
-      Eba ^= *(round_consts++);
-      Ebe = BCe ^ ANDN64(BCi, BCo);
-      Ebi = BCi ^ ANDN64(BCo, BCu);
-      Ebo = BCo ^ ANDN64(BCu, BCa);
-      Ebu = BCu ^ ANDN64(BCa, BCe);
-
-      Abo ^= Do;
-      BCa = ROL64(Abo, 28);
-      Agu ^= Du;
-      BCe = ROL64(Agu, 20);
-      Aka ^= Da;
-      BCi = ROL64(Aka, 3);
-      Ame ^= De;
-      BCo = ROL64(Ame, 45);
-      Asi ^= Di;
-      BCu = ROL64(Asi, 61);
-      Ega = BCa ^ ANDN64(BCe, BCi);
-      Ege = BCe ^ ANDN64(BCi, BCo);
-      Egi = BCi ^ ANDN64(BCo, BCu);
-      Ego = BCo ^ ANDN64(BCu, BCa);
-      Egu = BCu ^ ANDN64(BCa, BCe);
-
-      Abe ^= De;
-      BCa = ROL64(Abe, 1);
-      Agi ^= Di;
-      BCe = ROL64(Agi, 6);
-      Ako ^= Do;
-      BCi = ROL64(Ako, 25);
-      Amu ^= Du;
-      BCo = ROL64(Amu, 8);
-      Asa ^= Da;
-      BCu = ROL64(Asa, 18);
-      Eka = BCa ^ ANDN64(BCe, BCi);
-      Eke = BCe ^ ANDN64(BCi, BCo);
-      Eki = BCi ^ ANDN64(BCo, BCu);
-      Eko = BCo ^ ANDN64(BCu, BCa);
-      Eku = BCu ^ ANDN64(BCa, BCe);
-
-      Abu ^= Du;
-      BCa = ROL64(Abu, 27);
-      Aga ^= Da;
-      BCe = ROL64(Aga, 36);
-      Ake ^= De;
-      BCi = ROL64(Ake, 10);
-      Ami ^= Di;
-      BCo = ROL64(Ami, 15);
-      Aso ^= Do;
-      BCu = ROL64(Aso, 56);
-      Ema = BCa ^ ANDN64(BCe, BCi);
-      Eme = BCe ^ ANDN64(BCi, BCo);
-      Emi = BCi ^ ANDN64(BCo, BCu);
-      Emo = BCo ^ ANDN64(BCu, BCa);
-      Emu = BCu ^ ANDN64(BCa, BCe);
-
-      Abi ^= Di;
-      BCa = ROL64(Abi, 62);
-      Ago ^= Do;
-      BCe = ROL64(Ago, 55);
-      Aku ^= Du;
-      BCi = ROL64(Aku, 39);
-      Ama ^= Da;
-      BCo = ROL64(Ama, 41);
-      Ase ^= De;
-      BCu = ROL64(Ase, 2);
-      Esa = BCa ^ ANDN64(BCe, BCi);
-      Ese = BCe ^ ANDN64(BCi, BCo);
-      Esi = BCi ^ ANDN64(BCo, BCu);
-      Eso = BCo ^ ANDN64(BCu, BCa);
-      Esu = BCu ^ ANDN64(BCa, BCe);
-
-      /* prepareTheta */
-      BCa = Eba ^ Ega ^ Eka ^ Ema ^ Esa;
-      BCe = Ebe ^ Ege ^ Eke ^ Eme ^ Ese;
-      BCi = Ebi ^ Egi ^ Eki ^ Emi ^ Esi;
-      BCo = Ebo ^ Ego ^ Eko ^ Emo ^ Eso;
-      BCu = Ebu ^ Egu ^ Eku ^ Emu ^ Esu;
-
-      /* thetaRhoPiChiIotaPrepareTheta(round+1, E, A) */
-      Da = BCu ^ ROL64(BCe, 1);
-      De = BCa ^ ROL64(BCi, 1);
-      Di = BCe ^ ROL64(BCo, 1);
-      Do = BCi ^ ROL64(BCu, 1);
-      Du = BCo ^ ROL64(BCa, 1);
-
-      Eba ^= Da;
-      BCa = Eba;
-      Ege ^= De;
-      BCe = ROL64(Ege, 44);
-      Eki ^= Di;
-      BCi = ROL64(Eki, 43);
-      Emo ^= Do;
-      BCo = ROL64(Emo, 21);
-      Esu ^= Du;
-      BCu = ROL64(Esu, 14);
-      Aba = BCa ^ ANDN64(BCe, BCi);
-      Aba ^= *(round_consts++);
-      Abe = BCe ^ ANDN64(BCi, BCo);
-      Abi = BCi ^ ANDN64(BCo, BCu);
-      Abo = BCo ^ ANDN64(BCu, BCa);
-      Abu = BCu ^ ANDN64(BCa, BCe);
-
-      Ebo ^= Do;
-      BCa = ROL64(Ebo, 28);
-      Egu ^= Du;
-      BCe = ROL64(Egu, 20);
-      Eka ^= Da;
-      BCi = ROL64(Eka, 3);
-      Eme ^= De;
-      BCo = ROL64(Eme, 45);
-      Esi ^= Di;
-      BCu = ROL64(Esi, 61);
-      Aga = BCa ^ ANDN64(BCe, BCi);
-      Age = BCe ^ ANDN64(BCi, BCo);
-      Agi = BCi ^ ANDN64(BCo, BCu);
-      Ago = BCo ^ ANDN64(BCu, BCa);
-      Agu = BCu ^ ANDN64(BCa, BCe);
-
-      Ebe ^= De;
-      BCa = ROL64(Ebe, 1);
-      Egi ^= Di;
-      BCe = ROL64(Egi, 6);
-      Eko ^= Do;
-      BCi = ROL64(Eko, 25);
-      Emu ^= Du;
-      BCo = ROL64(Emu, 8);
-      Esa ^= Da;
-      BCu = ROL64(Esa, 18);
-      Aka = BCa ^ ANDN64(BCe, BCi);
-      Ake = BCe ^ ANDN64(BCi, BCo);
-      Aki = BCi ^ ANDN64(BCo, BCu);
-      Ako = BCo ^ ANDN64(BCu, BCa);
-      Aku = BCu ^ ANDN64(BCa, BCe);
-
-      Ebu ^= Du;
-      BCa = ROL64(Ebu, 27);
-      Ega ^= Da;
-      BCe = ROL64(Ega, 36);
-      Eke ^= De;
-      BCi = ROL64(Eke, 10);
-      Emi ^= Di;
-      BCo = ROL64(Emi, 15);
-      Eso ^= Do;
-      BCu = ROL64(Eso, 56);
-      Ama = BCa ^ ANDN64(BCe, BCi);
-      Ame = BCe ^ ANDN64(BCi, BCo);
-      Ami = BCi ^ ANDN64(BCo, BCu);
-      Amo = BCo ^ ANDN64(BCu, BCa);
-      Amu = BCu ^ ANDN64(BCa, BCe);
-
-      Ebi ^= Di;
-      BCa = ROL64(Ebi, 62);
-      Ego ^= Do;
-      BCe = ROL64(Ego, 55);
-      Eku ^= Du;
-      BCi = ROL64(Eku, 39);
-      Ema ^= Da;
-      BCo = ROL64(Ema, 41);
-      Ese ^= De;
-      BCu = ROL64(Ese, 2);
-      Asa = BCa ^ ANDN64(BCe, BCi);
-      Ase = BCe ^ ANDN64(BCi, BCo);
-      Asi = BCi ^ ANDN64(BCo, BCu);
-      Aso = BCo ^ ANDN64(BCu, BCa);
-      Asu = BCu ^ ANDN64(BCa, BCe);
+#define round(Aba, Abe, Abi, Abo, Abu, \
+	      Aga, Age, Agi, Ago, Agu, \
+	      Aka, Ake, Aki, Ako, Aku, \
+	      Ama, Ame, Ami, Amo, Amu, \
+	      Asa, Ase, Asi, Aso, Asu, \
+	      Eba, Ebe, Ebi, Ebo, Ebu, \
+	      Ega, Ege, Egi, Ego, Egu, \
+	      Eka, Eke, Eki, Eko, Eku, \
+	      Ema, Eme, Emi, Emo, Emu, \
+	      Esa, Ese, Esi, Eso, Esu) \
+      /* prepareTheta */ \
+      asm volatile ( \
+	"vmovdqa64 %%"Aba", %%"BCa"  ;\n\t" \
+	"vmovdqa64 %%"Abe", %%"BCe"  ;\n\t" \
+	"vmovdqa64 %%"Abi", %%"BCi"  ;\n\t" \
+	"vmovdqa64 %%"Abo", %%"BCo"  ;\n\t" \
+	"vmovdqa64 %%"Abu", %%"BCu"  ;\n\t" \
+	"vpternlogq $0x96, %%"Aga", %%"Aka", %%"BCa"  ;\n\t" \
+	"vpternlogq $0x96, %%"Age", %%"Ake", %%"BCe"  ;\n\t" \
+	"vpternlogq $0x96, %%"Agi", %%"Aki", %%"BCi"  ;\n\t" \
+	"vpternlogq $0x96, %%"Ago", %%"Ako", %%"BCo"  ;\n\t" \
+	"vpternlogq $0x96, %%"Agu", %%"Aku", %%"BCu"  ;\n\t" \
+	"vpternlogq $0x96, %%"Ama", %%"Asa", %%"BCa"  ;\n\t" \
+	"vpternlogq $0x96, %%"Ame", %%"Ase", %%"BCe"  ;\n\t" \
+	"vpternlogq $0x96, %%"Ami", %%"Asi", %%"BCi"  ;\n\t" \
+	"vpternlogq $0x96, %%"Amo", %%"Aso", %%"BCo"  ;\n\t" \
+	"vpternlogq $0x96, %%"Amu", %%"Asu", %%"BCu"  ;\n\t" \
+	:::"memory" \
+      ); \
+      /* thetaRhoPiChiIotaPrepareTheta(round  , A, E) */ \
+      asm volatile ( \
+	"vprorq $1, %%"BCe", %%"Tp0"  ;\n\t" \
+	"vprorq $1, %%"BCi", %%"Tp1"  ;\n\t" \
+	"vpxorq %%"BCu", %%"Tp0", %%"Tp0"  ;\n\t" \
+	"vpxorq %%"BCa", %%"Tp1", %%"Tp1"  ;\n\t" \
+	"vpxorq %%"Tp0", %%"Aba", %%"Aba"  ;\n\t" \
+	"vpxorq %%"Tp0", %%"Aka", %%"Aka"  ;\n\t" \
+	"vpxorq %%"Tp0", %%"Asa", %%"Asa"  ;\n\t" \
+	"vpxorq %%"Tp0", %%"Aga", %%"Aga"  ;\n\t" \
+	"vpxorq %%"Tp0", %%"Ama", %%"Ama"  ;\n\t" \
+	"vpxorq %%"Tp1", %%"Abe", %%"Abe"  ;\n\t" \
+	"vpxorq %%"Tp1", %%"Ake", %%"Ake"  ;\n\t" \
+	"vpxorq %%"Tp1", %%"Ase", %%"Ase"  ;\n\t" \
+	"vpxorq %%"Tp1", %%"Age", %%"Age"  ;\n\t" \
+	"vpxorq %%"Tp1", %%"Ame", %%"Ame"  ;\n\t" \
+	"vprorq $1, %%"BCo", %%"Tp0"  ;\n\t" \
+	"vprorq $1, %%"BCu", %%"Tp1"  ;\n\t" \
+	"vpxorq %%"BCe", %%"Tp0", %%"Tp0"  ;\n\t" \
+	"vpxorq %%"BCi", %%"Tp1", %%"Tp1"  ;\n\t" \
+	"vpxorq %%"Tp0", %%"Abi", %%"Abi"  ;\n\t" \
+	"vpxorq %%"Tp0", %%"Aki", %%"Aki"  ;\n\t" \
+	"vpxorq %%"Tp0", %%"Asi", %%"Asi"  ;\n\t" \
+	"vpxorq %%"Tp0", %%"Agi", %%"Agi"  ;\n\t" \
+	"vpxorq %%"Tp0", %%"Ami", %%"Ami"  ;\n\t" \
+	"vpxorq %%"Tp1", %%"Abo", %%"Abo"  ;\n\t" \
+	"vpxorq %%"Tp1", %%"Ako", %%"Ako"  ;\n\t" \
+	"vpxorq %%"Tp1", %%"Aso", %%"Aso"  ;\n\t" \
+	"vpxorq %%"Tp1", %%"Ago", %%"Ago"  ;\n\t" \
+	"vpxorq %%"Tp1", %%"Amo", %%"Amo"  ;\n\t" \
+	"vprorq $1, %%"BCa", %%"Tp0"  ;\n\t" \
+	"vpxorq %%"BCo", %%"Tp0", %%"Tp0"  ;\n\t" \
+	"vpxorq %%"Tp0", %%"Abu", %%"Abu"  ;\n\t" \
+	"vpxorq %%"Tp0", %%"Aku", %%"Aku"  ;\n\t" \
+	"vpxorq %%"Tp0", %%"Asu", %%"Asu"  ;\n\t" \
+	"vpxorq %%"Tp0", %%"Agu", %%"Agu"  ;\n\t" \
+	"vpxorq %%"Tp0", %%"Amu", %%"Amu"  ;\n\t" \
+	:::"memory" \
+      ); \
+      LOAD_VMOVQ(Tp0, *(round_consts++)); \
+      asm volatile ( \
+	"vmovdqa64 %%"Aba", %%"BCa"  ;\n\t" \
+	"vprorq $44, %%"Age", %%"BCe"  ;\n\t" \
+	"vprorq $43, %%"Aki", %%"BCi"  ;\n\t" \
+	"vprorq $21, %%"Amo", %%"BCo"  ;\n\t" \
+	"vprorq $14, %%"Asu", %%"BCu"  ;\n\t" \
+	"vpxorq %%"Tp0", %%"BCa", %%"Eba"  ;\n\t" \
+	"vmovdqa64 %%"BCe", %%"Ebe"  ;\n\t" \
+	"vmovdqa64 %%"BCi", %%"Ebi"  ;\n\t" \
+	"vmovdqa64 %%"BCo", %%"Ebo"  ;\n\t" \
+	"vmovdqa64 %%"BCu", %%"Ebu"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCi", %%"BCe", %%"Eba"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCo", %%"BCi", %%"Ebe"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCu", %%"BCo", %%"Ebi"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCa", %%"BCu", %%"Ebo"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCe", %%"BCa", %%"Ebu"  ;\n\t" \
+	:::"memory" \
+      ); \
+      asm volatile ( \
+	"vprorq $28, %%"Abo", %%"BCa"  ;\n\t" \
+	"vprorq $20, %%"Agu", %%"BCe"  ;\n\t" \
+	"vprorq $3, %%"Aka", %%"BCi"  ;\n\t" \
+	"vprorq $45, %%"Ame", %%"BCo"  ;\n\t" \
+	"vprorq $61, %%"Asi", %%"BCu"  ;\n\t" \
+	"vmovdqa64 %%"BCa", %%"Ega"  ;\n\t" \
+	"vmovdqa64 %%"BCe", %%"Ege"  ;\n\t" \
+	"vmovdqa64 %%"BCi", %%"Egi"  ;\n\t" \
+	"vmovdqa64 %%"BCo", %%"Ego"  ;\n\t" \
+	"vmovdqa64 %%"BCu", %%"Egu"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCi", %%"BCe", %%"Ega"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCo", %%"BCi", %%"Ege"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCu", %%"BCo", %%"Egi"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCa", %%"BCu", %%"Ego"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCe", %%"BCa", %%"Egu"  ;\n\t" \
+	:::"memory" \
+      ); \
+      asm volatile ( \
+	"vprorq $1, %%"Abe", %%"BCa"  ;\n\t" \
+	"vprorq $6, %%"Agi", %%"BCe"  ;\n\t" \
+	"vprorq $25, %%"Ako", %%"BCi"  ;\n\t" \
+	"vprorq $8, %%"Amu", %%"BCo"  ;\n\t" \
+	"vprorq $18, %%"Asa", %%"BCu"  ;\n\t" \
+	"vmovdqa64 %%"BCa", %%"Eka"  ;\n\t" \
+	"vmovdqa64 %%"BCe", %%"Eke"  ;\n\t" \
+	"vmovdqa64 %%"BCi", %%"Eki"  ;\n\t" \
+	"vmovdqa64 %%"BCo", %%"Eko"  ;\n\t" \
+	"vmovdqa64 %%"BCu", %%"Eku"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCi", %%"BCe", %%"Eka"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCo", %%"BCi", %%"Eke"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCu", %%"BCo", %%"Eki"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCa", %%"BCu", %%"Eko"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCe", %%"BCa", %%"Eku"  ;\n\t" \
+	:::"memory" \
+      ); \
+      asm volatile ( \
+	"vprorq $27, %%"Abu", %%"BCa"  ;\n\t" \
+	"vprorq $36, %%"Aga", %%"BCe"  ;\n\t" \
+	"vprorq $10, %%"Ake", %%"BCi"  ;\n\t" \
+	"vprorq $15, %%"Ami", %%"BCo"  ;\n\t" \
+	"vprorq $56, %%"Aso", %%"BCu"  ;\n\t" \
+	"vmovdqa64 %%"BCa", %%"Ema"  ;\n\t" \
+	"vmovdqa64 %%"BCe", %%"Eme"  ;\n\t" \
+	"vmovdqa64 %%"BCi", %%"Emi"  ;\n\t" \
+	"vmovdqa64 %%"BCo", %%"Emo"  ;\n\t" \
+	"vmovdqa64 %%"BCu", %%"Emu"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCi", %%"BCe", %%"Ema"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCo", %%"BCi", %%"Eme"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCu", %%"BCo", %%"Emi"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCa", %%"BCu", %%"Emo"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCe", %%"BCa", %%"Emu"  ;\n\t" \
+	:::"memory" \
+      ); \
+      asm volatile ( \
+	"vprorq $62, %%"Abi", %%"BCa"  ;\n\t" \
+	"vprorq $55, %%"Ago", %%"BCe"  ;\n\t" \
+	"vprorq $39, %%"Aku", %%"BCi"  ;\n\t" \
+	"vprorq $41, %%"Ama", %%"BCo"  ;\n\t" \
+	"vprorq $2, %%"Ase", %%"BCu"  ;\n\t" \
+	"vmovdqa64 %%"BCa", %%"Esa"  ;\n\t" \
+	"vmovdqa64 %%"BCe", %%"Ese"  ;\n\t" \
+	"vmovdqa64 %%"BCi", %%"Esi"  ;\n\t" \
+	"vmovdqa64 %%"BCo", %%"Eso"  ;\n\t" \
+	"vmovdqa64 %%"BCu", %%"Esu"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCi", %%"BCe", %%"Esa"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCo", %%"BCi", %%"Ese"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCu", %%"BCo", %%"Esi"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCa", %%"BCu", %%"Eso"  ;\n\t" \
+	"vpternlogq $0x9, %%"BCe", %%"BCa", %%"Esu"  ;\n\t" \
+	:::"memory" \
+      );
+      round(Aba, Abe, Abi, Abo, Abu,
+	    Aga, Age, Agi, Ago, Agu,
+	    Aka, Ake, Aki, Ako, Aku,
+	    Ama, Ame, Ami, Amo, Amu,
+	    Asa, Ase, Asi, Aso, Asu,
+	    Eba, Ebe, Ebi, Ebo, Ebu,
+	    Ega, Ege, Egi, Ego, Egu,
+	    Eka, Eke, Eki, Eko, Eku,
+	    Ema, Eme, Emi, Emo, Emu,
+	    Esa, Ese, Esi, Eso, Esu);
+      round(Eba, Ebe, Ebi, Ebo, Ebu,
+	    Ega, Ege, Egi, Ego, Egu,
+	    Eka, Eke, Eki, Eko, Eku,
+	    Ema, Eme, Emi, Emo, Emu,
+	    Esa, Ese, Esi, Eso, Esu,
+	    Aba, Abe, Abi, Abo, Abu,
+	    Aga, Age, Agi, Ago, Agu,
+	    Aka, Ake, Aki, Ako, Aku,
+	    Ama, Ame, Ami, Amo, Amu,
+	    Asa, Ase, Asi, Aso, Asu);
+#undef round
     }
   while (round_consts < round_consts_end);
 
-  state[0] = Aba;
-  state[1] = Abe;
-  state[2] = Abi;
-  state[3] = Abo;
-  state[4] = Abu;
-  state[5] = Aga;
-  state[6] = Age;
-  state[7] = Agi;
-  state[8] = Ago;
-  state[9] = Agu;
-  state[10] = Aka;
-  state[11] = Ake;
-  state[12] = Aki;
-  state[13] = Ako;
-  state[14] = Aku;
-  state[15] = Ama;
-  state[16] = Ame;
-  state[17] = Ami;
-  state[18] = Amo;
-  state[19] = Amu;
-  state[20] = Asa;
-  state[21] = Ase;
-  state[22] = Asi;
-  state[23] = Aso;
-  state[24] = Asu;
+#define STORE_VMOVQ(mem64, reg) asm volatile("vmovq %%"reg", %0":"=m"(mem64)::"memory")
+  STORE_VMOVQ(state[0], Aba);
+  STORE_VMOVQ(state[1], Abe);
+  STORE_VMOVQ(state[2], Abi);
+  STORE_VMOVQ(state[3], Abo);
+  STORE_VMOVQ(state[4], Abu);
+  STORE_VMOVQ(state[5], Aga);
+  STORE_VMOVQ(state[6], Age);
+  STORE_VMOVQ(state[7], Agi);
+  STORE_VMOVQ(state[8], Ago);
+  STORE_VMOVQ(state[9], Agu);
+  STORE_VMOVQ(state[10], Aka);
+  STORE_VMOVQ(state[11], Ake);
+  STORE_VMOVQ(state[12], Aki);
+  STORE_VMOVQ(state[13], Ako);
+  STORE_VMOVQ(state[14], Aku);
+  STORE_VMOVQ(state[15], Ama);
+  STORE_VMOVQ(state[16], Ame);
+  STORE_VMOVQ(state[17], Ami);
+  STORE_VMOVQ(state[18], Amo);
+  STORE_VMOVQ(state[19], Amu);
+  STORE_VMOVQ(state[20], Asa);
+  STORE_VMOVQ(state[21], Ase);
+  STORE_VMOVQ(state[22], Asi);
+  STORE_VMOVQ(state[23], Aso);
+  STORE_VMOVQ(state[24], Asu);
+#undef LOAD_VMOVQ
+#undef STORE_VMOVQ
 
   return sizeof(void *) * 4 + sizeof(u64) * 12 * 5;
 }
