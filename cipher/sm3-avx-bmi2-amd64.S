@@ -122,35 +122,35 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
 #define RDATA  %rsi
 #define RNBLKS %rdx
 
-#define t0 %eax
-#define t1 %ebx
-#define t2 %ecx
+#define t0 %xmm0
+#define t1 %xmm1
+#define t2 %xmm2
 
-#define a %r8d
-#define b %r9d
-#define c %r10d
-#define d %r11d
-#define e %r12d
-#define f %r13d
-#define g %r14d
-#define h %r15d
+#define a %xmm3
+#define b %xmm4
+#define c %xmm5
+#define d %xmm6
+#define e %xmm7
+#define f %xmm8
+#define g %xmm9
+#define h %xmm10
 
-#define W0 %xmm0
-#define W1 %xmm1
-#define W2 %xmm2
-#define W3 %xmm3
-#define W4 %xmm4
-#define W5 %xmm5
+#define W0 %xmm11
+#define W1 %xmm12
+#define W2 %xmm13
+#define W3 %xmm14
+#define W4 %xmm15
+#define W5 %xmm16
 
-#define XTMP0 %xmm6
-#define XTMP1 %xmm7
-#define XTMP2 %xmm8
-#define XTMP3 %xmm9
-#define XTMP4 %xmm10
-#define XTMP5 %xmm11
-#define XTMP6 %xmm12
+#define XTMP0 %xmm17
+#define XTMP1 %xmm18
+#define XTMP2 %xmm19
+#define XTMP3 %xmm20
+#define XTMP4 %xmm21
+#define XTMP5 %xmm22
+#define XTMP6 %xmm23
 
-#define BSWAP_REG %xmm15
+#define BSWAP_REG %xmm24
 
 /* Stack structure */
 
@@ -164,61 +164,52 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
 /* Instruction helpers. */
 
 #define roll2(v, reg) \
-        roll $(v), reg;
-
-#define roll3mov(v, src, dst) \
-        movl src, dst; \
-        roll $(v), dst;
+        vprold $(v), reg, reg;
 
 #define roll3(v, src, dst) \
-        rorxl $(32-(v)), src, dst;
+        vprold $(v), src, dst;
 
 #define addl2(a, out) \
-        leal (a, out), out;
+        vpaddd a, out, out;
 
 /* Round function macros. */
 
-#define GG1(x, y, z, o, t) \
-        movl x, o; \
-        xorl y, o; \
-        xorl z, o;
+#define GG1(x, y, z, o) \
+        vmovdqa x, o; \
+        vpternlogd $0x96, z, y, o;
 
-#define FF1(x, y, z, o, t) GG1(x, y, z, o, t)
+#define FF1(x, y, z, o) GG1(x, y, z, o)
 
-#define GG2(x, y, z, o, t) \
-        andnl z, x, o; \
-        movl y, t; \
-        andl x, t; \
-        addl2(t, o);
+#define GG2(x, y, z, o) \
+        vmovdqa x, o; \
+        vpternlogd $0xe8, z, y, o;
 
-#define FF2(x, y, z, o, t) \
-        movl y, o; \
-        xorl x, o; \
-        movl y, t; \
-        andl x, t; \
-        andl z, o; \
-        xorl t, o;
+#define FF2(x, y, z, o) \
+	vmovdqa x, o; \
+        vpternlogd $0xca, z, y, o;
 
 #define R(i, a, b, c, d, e, f, g, h, round, widx, wtype) \
         /* rol(a, 12) => t0 */ \
-          roll3mov(12, a, t0); /* rorxl here would reduce perf by 6% on zen3 */ \
+          roll3(12, a, t0); \
         /* rol (t0 + e + t), 7) => t1 */ \
-          leal K##round(t0, e, 1), t1; \
+          vpaddd t0, e, t1; \
           roll2(7, t1); \
         /* h + w1 => h */ \
-          addl wtype##_W1_ADDR(round, widx), h; \
+          vmovd wtype##_W1_ADDR(round, widx), t2; \
+          vpaddd t2, h, h; \
         /* h + t1 => h */ \
           addl2(t1, h); \
         /* t1 ^ t0 => t0 */ \
-          xorl t1, t0; \
+          vpxor t1, t0, t0; \
         /* w1w2 + d => d */ \
-          addl wtype##_W1W2_ADDR(round, widx), d; \
+          vmovd wtype##_W1W2_ADDR(round, widx), t2; \
+          vpaddd t2, d, d; \
         /* FF##i(a,b,c) => t1 */ \
-          FF##i(a, b, c, t1, t2); \
+          FF##i(a, b, c, t1); \
         /* d + t1 => d */ \
           addl2(t1, d); \
         /* GG#i(e,f,g) => t2 */ \
-          GG##i(e, f, g, t2, t1); \
+          GG##i(e, f, g, t2); \
         /* h + t2 => h */ \
           addl2(t2, h); \
         /* rol (f, 19) => f */ \
@@ -230,8 +221,7 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
         /* P0(h) => h */ \
           roll3(9, h, t2); \
           roll3(17, h, t1); \
-          xorl t2, h; \
-          xorl t1, h;
+          vpternlogd $0x96, t2, t1, h;
 
 #define R1(a, b, c, d, e, f, g, h, round, widx, wtype) \
         R(1, a, b, c, d, e, f, g, h, round, widx, wtype)
@@ -259,31 +249,31 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
 
 /* Input block loading. */
 #define LOAD_W_XMM_1() \
-        vmovdqu 0*16(RDATA), XTMP0; /* XTMP0: w3, w2, w1, w0 */ \
-        vmovdqu 1*16(RDATA), XTMP1; /* XTMP1: w7, w6, w5, w4 */ \
-        vmovdqu 2*16(RDATA), XTMP2; /* XTMP2: w11, w10, w9, w8 */ \
-        vmovdqu 3*16(RDATA), XTMP3; /* XTMP3: w15, w14, w13, w12 */\
+        vmovdqu32 0*16(RDATA), XTMP0; /* XTMP0: w3, w2, w1, w0 */ \
+        vmovdqu32 1*16(RDATA), XTMP1; /* XTMP1: w7, w6, w5, w4 */ \
+        vmovdqu32 2*16(RDATA), XTMP2; /* XTMP2: w11, w10, w9, w8 */ \
+        vmovdqu32 3*16(RDATA), XTMP3; /* XTMP3: w15, w14, w13, w12 */\
         vpshufb BSWAP_REG, XTMP0, XTMP0; \
         vpshufb BSWAP_REG, XTMP1, XTMP1; \
         vpshufb BSWAP_REG, XTMP2, XTMP2; \
         vpshufb BSWAP_REG, XTMP3, XTMP3; \
-        vpxor XTMP0, XTMP1, XTMP4; \
-        vpxor XTMP1, XTMP2, XTMP5; \
-        vpxor XTMP2, XTMP3, XTMP6; \
+        vpxord XTMP0, XTMP1, XTMP4; \
+        vpxord XTMP1, XTMP2, XTMP5; \
+        vpxord XTMP2, XTMP3, XTMP6; \
         leaq 64(RDATA), RDATA; \
-        vmovdqa XTMP0, IW_W1_ADDR(0, 0); \
-        vmovdqa XTMP4, IW_W1W2_ADDR(0, 0); \
-        vmovdqa XTMP1, IW_W1_ADDR(4, 0); \
-        vmovdqa XTMP5, IW_W1W2_ADDR(4, 0);
+        vmovdqa32 XTMP0, IW_W1_ADDR(0, 0); \
+        vmovdqa32 XTMP4, IW_W1W2_ADDR(0, 0); \
+        vmovdqa32 XTMP1, IW_W1_ADDR(4, 0); \
+        vmovdqa32 XTMP5, IW_W1W2_ADDR(4, 0);
 
 #define LOAD_W_XMM_2() \
-        vmovdqa XTMP2, IW_W1_ADDR(8, 0); \
-        vmovdqa XTMP6, IW_W1W2_ADDR(8, 0);
+        vmovdqa32 XTMP2, IW_W1_ADDR(8, 0); \
+        vmovdqa32 XTMP6, IW_W1W2_ADDR(8, 0);
 
 #define LOAD_W_XMM_3() \
         vpshufd $0b00000000, XTMP0, W0; /* W0: xx, w0, xx, xx */ \
         vpshufd $0b11111001, XTMP0, W1; /* W1: xx, w3, w2, w1 */ \
-        vmovdqa XTMP1, W2;              /* W2: xx, w6, w5, w4 */ \
+        vmovdqa32 XTMP1, W2;              /* W2: xx, w6, w5, w4 */ \
         vpalignr $12, XTMP1, XTMP2, W3; /* W3: xx, w9, w8, w7 */ \
         vpalignr $8, XTMP2, XTMP3, W4;  /* W4: xx, w12, w11, w10 */ \
         vpshufd $0b11111001, XTMP3, W5; /* W5: xx, w15, w14, w13 */
@@ -298,41 +288,35 @@ ELF(.size _gcry_sm3_avx2_consts,.-_gcry_sm3_avx2_consts)
         vpalignr $12, XTMP1, w2, XTMP1; \
         /* w[i - 9] == w3 */ \
         /* XMM3 ^ XTMP0 => XTMP0 */ \
-        vpxor w3, XTMP0, XTMP0;
 
 #define SCHED_W_1(round, w0, w1, w2, w3, w4, w5) \
         /* w[i - 3] == w5 */ \
         /* rol(XMM5, 15) ^ XTMP0 => XTMP0 */ \
-        vpslld $15, w5, XTMP2; \
-        vpsrld $(32-15), w5, XTMP3; \
-        vpxor XTMP2, XTMP3, XTMP3; \
-        vpxor XTMP3, XTMP0, XTMP0; \
+        vprold $15, w5, XTMP3; \
+        vpternlogd $0x96, w3, XTMP3, XTMP0; \
         /* rol(XTMP1, 7) => XTMP1 */ \
-        vpslld $7, XTMP1, XTMP5; \
-        vpsrld $(32-7), XTMP1, XTMP1; \
-        vpxor XTMP5, XTMP1, XTMP1; \
+        vprold $7, XTMP1, XTMP1; \
         /* XMM4 ^ XTMP1 => XTMP1 */ \
-        vpxor w4, XTMP1, XTMP1; \
         /* w[i - 6] == XMM4 */ \
         /* P1(XTMP0) ^ XTMP1 => XMM0 */ \
-        vpslld $15, XTMP0, XTMP5; \
-        vpsrld $(32-15), XTMP0, XTMP6; \
-        vpslld $23, XTMP0, XTMP2; \
-        vpsrld $(32-23), XTMP0, XTMP3; \
-        vpxor XTMP0, XTMP1, XTMP1; \
-        vpxor XTMP6, XTMP5, XTMP5; \
-        vpxor XTMP3, XTMP2, XTMP2; \
-        vpxor XTMP2, XTMP5, XTMP5; \
-        vpxor XTMP5, XTMP1, w0;
+        vprold $15, XTMP0, w0; \
+        vprold $23, XTMP0, XTMP2; \
+        vpternlogd $0x96, XTMP0, XTMP2, XTMP1; \
+        vpternlogd $0x96, w4, XTMP1, w0;
 
 #define SCHED_W_2(round, w0, w1, w2, w3, w4, w5) \
         /* W1 in XMM12 */ \
         vpshufd $0b10111111, w4, XTMP4; \
         vpalignr $12, XTMP4, w5, XTMP4; \
-        vmovdqa XTMP4, XW_W1_ADDR((round), 0); \
+        vmovdqa32 XTMP4, XW_W1_ADDR((round), 0); \
         /* W1 ^ W2 => XTMP1 */ \
-        vpxor w0, XTMP4, XTMP1; \
-        vmovdqa XTMP1, XW_W1W2_ADDR((round), 0);
+        vpxord w0, XTMP4, XTMP1; \
+        vmovdqa32 XTMP1, XW_W1W2_ADDR((round), 0);
+
+#define xorm(p1, p2) \
+	vmovd p1, t0; \
+	vpxord t0, p2, p2; \
+	vmovd p2, p1;
 
 /*
  * Transform nblks*64 bytes (nblks*16 32-bit words) at DATA.
@@ -375,17 +359,17 @@ _gcry_sm3_transform_amd64_avx_bmi2:
   movq %r12, (STACK_REG_SAVE + 4 * 8)(%rsp);
   CFI_REL_OFFSET(%r12, STACK_REG_SAVE + 4 * 8);
 
-  vmovdqa .Lbe32mask rRIP, BSWAP_REG;
+  vmovdqa32 .Lbe32mask rRIP, BSWAP_REG;
 
   /* Get the values of the chaining variables. */
-  movl state_h0(RSTATE), a;
-  movl state_h1(RSTATE), b;
-  movl state_h2(RSTATE), c;
-  movl state_h3(RSTATE), d;
-  movl state_h4(RSTATE), e;
-  movl state_h5(RSTATE), f;
-  movl state_h6(RSTATE), g;
-  movl state_h7(RSTATE), h;
+  vmovd state_h0(RSTATE), a;
+  vmovd state_h1(RSTATE), b;
+  vmovd state_h2(RSTATE), c;
+  vmovd state_h3(RSTATE), d;
+  vmovd state_h4(RSTATE), e;
+  vmovd state_h5(RSTATE), f;
+  vmovd state_h6(RSTATE), g;
+  vmovd state_h7(RSTATE), h;
 
 .align 16
 .Loop:
@@ -501,22 +485,14 @@ _gcry_sm3_transform_amd64_avx_bmi2:
   R2(b, c, d, a, f, g, h, e, 63, 0, XW);
 
   /* Update the chaining variables. */
-  xorl state_h0(RSTATE), a;
-  xorl state_h1(RSTATE), b;
-  xorl state_h2(RSTATE), c;
-  xorl state_h3(RSTATE), d;
-  movl a, state_h0(RSTATE);
-  movl b, state_h1(RSTATE);
-  movl c, state_h2(RSTATE);
-  movl d, state_h3(RSTATE);
-  xorl state_h4(RSTATE), e;
-  xorl state_h5(RSTATE), f;
-  xorl state_h6(RSTATE), g;
-  xorl state_h7(RSTATE), h;
-  movl e, state_h4(RSTATE);
-  movl f, state_h5(RSTATE);
-  movl g, state_h6(RSTATE);
-  movl h, state_h7(RSTATE);
+  xorm(state_h0(RSTATE), a);
+  xorm(state_h1(RSTATE), b);
+  xorm(state_h2(RSTATE), c);
+  xorm(state_h3(RSTATE), d);
+  xorm(state_h4(RSTATE), e);
+  xorm(state_h5(RSTATE), f);
+  xorm(state_h6(RSTATE), g);
+  xorm(state_h7(RSTATE), h);
 
   cmpq $0, RNBLKS;
   jne .Loop;
