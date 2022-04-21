@@ -182,7 +182,7 @@ extern void _gcry_camellia_aesni_avx_keygen(CAMELLIA_context *ctx,
 extern void _gcry_camellia_aesni_avx2_ctr_enc(CAMELLIA_context *ctx,
 					      unsigned char *out,
 					      const unsigned char *in,
-					      unsigned char *ctr) ASM_FUNC_ABI;
+					      unsigned char *ctr,size_t t) ASM_FUNC_ABI;
 
 extern void _gcry_camellia_aesni_avx2_cbc_dec(CAMELLIA_context *ctx,
 					      unsigned char *out,
@@ -222,7 +222,7 @@ extern void _gcry_camellia_aesni_avx2_ocb_auth(CAMELLIA_context *ctx,
 extern void _gcry_camellia_vaes_avx2_ctr_enc(CAMELLIA_context *ctx,
 					     unsigned char *out,
 					     const unsigned char *in,
-					     unsigned char *ctr) ASM_FUNC_ABI;
+					     unsigned char *ctr,size_t t) ASM_FUNC_ABI;
 
 extern void _gcry_camellia_vaes_avx2_cbc_dec(CAMELLIA_context *ctx,
 					     unsigned char *out,
@@ -262,7 +262,7 @@ extern void _gcry_camellia_vaes_avx2_ocb_auth(CAMELLIA_context *ctx,
 extern void _gcry_camellia_gfni_avx2_ctr_enc(CAMELLIA_context *ctx,
 					     unsigned char *out,
 					     const unsigned char *in,
-					     unsigned char *ctr) ASM_FUNC_ABI;
+					     unsigned char *ctr,size_t t) ASM_FUNC_ABI;
 
 extern void _gcry_camellia_gfni_avx2_cbc_dec(CAMELLIA_context *ctx,
 					     unsigned char *out,
@@ -507,11 +507,28 @@ _gcry_camellia_ctr_enc(void *context, unsigned char *ctr,
       /* Process data in 32 block chunks. */
       while (nblocks >= 32)
         {
-	  bulk_ctr_fn (ctx, outbuf, inbuf, ctr);
+          bulk_ctr_fn (ctx, outbuf, inbuf, ctr,32);
           nblocks -= 32;
           outbuf += 32 * CAMELLIA_BLOCK_SIZE;
           inbuf  += 32 * CAMELLIA_BLOCK_SIZE;
           did_use_aesni_avx2 = 1;
+        }
+      if (nblocks >= 8)
+        {
+          unsigned char tmpblks[32][CAMELLIA_BLOCK_SIZE];
+          unsigned char tmpctr[CAMELLIA_BLOCK_SIZE];
+
+          buf_cpy (tmpctr, ctr, CAMELLIA_BLOCK_SIZE);
+          cipher_block_add (ctr, nblocks, CAMELLIA_BLOCK_SIZE);
+          buf_cpy (tmpblks, inbuf, nblocks * CAMELLIA_BLOCK_SIZE);
+          bulk_ctr_fn (ctx, tmpblks, tmpblks, tmpctr,32);
+          buf_cpy (outbuf, tmpblks, nblocks * CAMELLIA_BLOCK_SIZE);
+          outbuf += nblocks * CAMELLIA_BLOCK_SIZE;
+          inbuf  += nblocks * CAMELLIA_BLOCK_SIZE;
+          nblocks = 0;
+          did_use_aesni_avx2 = 1;
+          wipememory(tmpctr, sizeof(tmpctr));
+          wipememory(tmpblks, sizeof(tmpblks));
         }
 
       if (did_use_aesni_avx2)

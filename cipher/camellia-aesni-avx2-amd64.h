@@ -1141,6 +1141,7 @@ FUNC_NAME(ctr_enc):
 	 *	%rsi: dst (32 blocks)
 	 *	%rdx: src (32 blocks)
 	 *	%rcx: iv (big endian, 128bit)
+	 *	%r8: num blocks
 	 */
 	CFI_STARTPROC();
 
@@ -1148,6 +1149,8 @@ FUNC_NAME(ctr_enc):
 	CFI_PUSH(%rbp);
 	movq %rsp, %rbp;
 	CFI_DEF_CFA_REGISTER(%rbp);
+
+	movq %r8, %r10;
 
 	movq 8(%rcx), %r11;
 	bswapq %r11;
@@ -1159,10 +1162,25 @@ FUNC_NAME(ctr_enc):
 	movl $24, %eax;
 	cmovel %eax, %r8d; /* max */
 
-	subq $(16 * 32), %rsp;
+	subq $(16 * 32 + 6 * 8), %rsp;
 	andq $~63, %rsp;
 	movq %rsp, %rax;
 
+	movq %r14, (16 * 32 + 0 * 8)(%rsp);
+	movq %r15, (16 * 32 + 1 * 8)(%rsp);
+	CFI_REG_ON_STACK(r14, 16 * 32 + 0 * 8);
+	CFI_REG_ON_STACK(r15, 16 * 32 + 1 * 8);
+	movq %r10, (16 * 32 + 2 * 8)(%rsp);
+	movq CTX, (16 * 32 + 3 * 8)(%rsp);
+	movq %r8, (16 * 32 + 4 * 8)(%rsp);
+	movq %rcx, (16 * 32 + 5 * 8)(%rsp);
+
+	movq 8(%rcx), %r14;
+	movq (%rcx), %r15;
+	bswapq %r14;
+	bswapq %r15;
+
+.Lctr_loop:
 	vpcmpeqd %ymm15, %ymm15, %ymm15;
 	vpsrldq $8, %ymm15, %ymm15; /* ab: -1:0 ; cd: -1:0 */
 
@@ -1299,6 +1317,9 @@ FUNC_NAME(ctr_enc):
 
 	call __camellia_enc_blk32;
 
+	cmpq $32, %r10;
+	jb .Lctr_tail;
+
 	vpxor 0 * 32(%rdx), %ymm7, %ymm7;
 	vpxor 1 * 32(%rdx), %ymm6, %ymm6;
 	vpxor 2 * 32(%rdx), %ymm5, %ymm5;
@@ -1320,8 +1341,64 @@ FUNC_NAME(ctr_enc):
 	write_output(%ymm7, %ymm6, %ymm5, %ymm4, %ymm3, %ymm2, %ymm1, %ymm0,
 		     %ymm15, %ymm14, %ymm13, %ymm12, %ymm11, %ymm10, %ymm9,
 		     %ymm8, %rsi);
+	leaq 16 * 32(%rsi), %rsi;
 
+	je .Lctr_done;
+
+	movq (16 * 32 + 3 * 8)(%rsp), CTX;
+	movq (16 * 32 + 4 * 8)(%rsp), %r8;
+	movq (16 * 32 + 5 * 8)(%rsp), %rcx;
+	leaq 32(%r11), %r11;
+	leaq -32(%r10), %r10;
+	jmp .Lctr_loop;
+
+.Lctr_tail:
+	/* AVX based counter calculation works only on multiples of 32.
+	 * Need to calculate again in case we have trailing blocks. */
+	movq (16 * 32 + 5 * 8)(%rsp), %rcx;
+	addq (16 * 32 + 2 * 8)(%rsp), %r14;
+	adcq $0, %r15;
+	bswapq %r14;
+	bswapq %r15;
+	movq %r14, 8(%rcx);
+	movq %r15, (%rcx);
+
+#define TAIL_OUTXOR(ptrpos, ymmreg) \
+	cmpq $1, %r10; \
+	jb .Lctr_done; \
+	leaq -2(%r10), %r10; \
+	ja 1f; \
+	  vpxor (ptrpos) * 32(%rdx), %ymmreg##_x, %ymmreg##_x; \
+	  vmovdqu %ymmreg##_x, (ptrpos) * 32(%rsi); \
+	  jmp .Lctr_done; \
+	1:; \
+	  vpxor (ptrpos) * 32(%rdx), %ymmreg, %ymmreg; \
+	  vmovdqu %ymmreg, (ptrpos) * 32(%rsi);
+	TAIL_OUTXOR(0, ymm7);
+	TAIL_OUTXOR(1, ymm6);
+	TAIL_OUTXOR(2, ymm5);
+	TAIL_OUTXOR(3, ymm4);
+	TAIL_OUTXOR(4, ymm3);
+	TAIL_OUTXOR(5, ymm2);
+	TAIL_OUTXOR(6, ymm1);
+	TAIL_OUTXOR(7, ymm0);
+	TAIL_OUTXOR(8, ymm15);
+	TAIL_OUTXOR(9, ymm14);
+	TAIL_OUTXOR(10, ymm13);
+	TAIL_OUTXOR(11, ymm12);
+	TAIL_OUTXOR(12, ymm11);
+	TAIL_OUTXOR(13, ymm10);
+	TAIL_OUTXOR(14, ymm9);
+	TAIL_OUTXOR(15, ymm8);
+#undef TAIL_OUTXOR
+
+.Lctr_done:
 	vzeroall;
+
+	movq (16 * 32 + 0 * 8)(%rsp), %r14;
+	movq (16 * 32 + 1 * 8)(%rsp), %r15;
+	CFI_RESTORE(%r14);
+	CFI_RESTORE(%r15);
 
 	leave;
 	CFI_LEAVE();
