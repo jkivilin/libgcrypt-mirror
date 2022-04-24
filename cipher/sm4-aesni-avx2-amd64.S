@@ -252,14 +252,14 @@ __sm4_crypt_blk16:
 
 	leaq (32*4)(%rdi), %rax;
 .align 16
-.Lroundloop_blk8:
+.Lroundloop_blk16:
 	ROUND(0, RA0, RA1, RA2, RA3, RB0, RB1, RB2, RB3);
 	ROUND(1, RA1, RA2, RA3, RA0, RB1, RB2, RB3, RB0);
 	ROUND(2, RA2, RA3, RA0, RA1, RB2, RB3, RB0, RB1);
 	ROUND(3, RA3, RA0, RA1, RA2, RB3, RB0, RB1, RB2);
 	leaq (4*4)(%rdi), %rdi;
 	cmpq %rax, %rdi;
-	jne .Lroundloop_blk8;
+	jne .Lroundloop_blk16;
 
 #undef ROUND
 
