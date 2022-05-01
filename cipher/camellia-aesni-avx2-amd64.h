@@ -999,9 +999,9 @@ ELF(.type   FUNC_NAME(_constants),@object;)
 ELF(.size FUNC_NAME(_constants),.-FUNC_NAME(_constants);)
 
 .align 8
-ELF(.type   __camellia_enc_blk32,@function;)
+ELF(.type   FUNC_NAME(enc_blk32),@function;)
 
-__camellia_enc_blk32:
+FUNC_NAME(enc_blk32):
 	/* input:
 	 *	%rdi: ctx, CTX
 	 *	%rax: temporary storage, 512 bytes
@@ -1058,19 +1058,19 @@ __camellia_enc_blk32:
 
 	ret_spec_stop;
 	CFI_ENDPROC();
-ELF(.size __camellia_enc_blk32,.-__camellia_enc_blk32;)
+ELF(.size FUNC_NAME(enc_blk32),.-FUNC_NAME(enc_blk32);)
 
 .align 8
-ELF(.type   __camellia_dec_blk32,@function;)
+ELF(.type   FUNC_NAME(dec_blk32),@function;)
 
-__camellia_dec_blk32:
+FUNC_NAME(dec_blk32):
 	/* input:
 	 *	%rdi: ctx, CTX
 	 *	%rax: temporary storage, 512 bytes
 	 *	%r8d: 24 for 16 byte key, 32 for larger
-	 *	%ymm0..%ymm15: 16 encrypted blocks
+	 *	%ymm0..%ymm15: 32 encrypted blocks
 	 * output:
-	 *	%ymm0..%ymm15: 16 plaintext blocks, order swapped:
+	 *	%ymm0..%ymm15: 32 plaintext blocks, order swapped:
 	 *       7, 8, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8
 	 */
 	CFI_STARTPROC();
@@ -1123,7 +1123,7 @@ __camellia_dec_blk32:
 
 	ret_spec_stop;
 	CFI_ENDPROC();
-ELF(.size __camellia_dec_blk32,.-__camellia_dec_blk32;)
+ELF(.size FUNC_NAME(dec_blk32),.-FUNC_NAME(dec_blk32);)
 
 #define inc_le128(x, minus_one, tmp) \
 	vpcmpeqq minus_one, x, tmp; \
@@ -1295,7 +1295,7 @@ FUNC_NAME(ctr_enc):
 	vpxor 14 * 32(%rax), %ymm15, %ymm14;
 	vpxor 15 * 32(%rax), %ymm15, %ymm15;
 
-	call __camellia_enc_blk32;
+	call FUNC_NAME(enc_blk32);
 
 	vpxor 0 * 32(%rdx), %ymm7, %ymm7;
 	vpxor 1 * 32(%rdx), %ymm6, %ymm6;
@@ -1360,7 +1360,7 @@ FUNC_NAME(cbc_dec):
 		     %ymm8, %ymm9, %ymm10, %ymm11, %ymm12, %ymm13, %ymm14,
 		     %ymm15, %rdx, (key_table)(CTX, %r8, 8));
 
-	call __camellia_dec_blk32;
+	call FUNC_NAME(dec_blk32);
 
 	/* XOR output with IV */
 	vmovdqu %ymm8, (%rax);
@@ -1453,7 +1453,7 @@ FUNC_NAME(cfb_dec):
 	vpxor (13 * 32 + 16)(%rdx), %ymm0, %ymm1;
 	vpxor (14 * 32 + 16)(%rdx), %ymm0, %ymm0;
 
-	call __camellia_enc_blk32;
+	call FUNC_NAME(enc_blk32);
 
 	vpxor 0 * 32(%rdx), %ymm7, %ymm7;
 	vpxor 1 * 32(%rdx), %ymm6, %ymm6;
@@ -1616,7 +1616,7 @@ FUNC_NAME(ocb_enc):
 	vpxor 14 * 32(%rax), %ymm15, %ymm14;
 	vpxor 15 * 32(%rax), %ymm15, %ymm15;
 
-	call __camellia_enc_blk32;
+	call FUNC_NAME(enc_blk32);
 
 	vpxor 0 * 32(%rsi), %ymm7, %ymm7;
 	vpxor 1 * 32(%rsi), %ymm6, %ymm6;
@@ -1783,7 +1783,7 @@ FUNC_NAME(ocb_dec):
 	vpxor 14 * 32(%rax), %ymm15, %ymm14;
 	vpxor 15 * 32(%rax), %ymm15, %ymm15;
 
-	call __camellia_dec_blk32;
+	call FUNC_NAME(dec_blk32);
 
 	vpxor 0 * 32(%rsi), %ymm7, %ymm7;
 	vpxor 1 * 32(%rsi), %ymm6, %ymm6;
@@ -1977,7 +1977,7 @@ FUNC_NAME(ocb_auth):
 	vpxor 14 * 32(%rax), %ymm15, %ymm14;
 	vpxor 15 * 32(%rax), %ymm15, %ymm15;
 
-	call __camellia_enc_blk32;
+	call FUNC_NAME(enc_blk32);
 
 	vpxor %ymm7, %ymm6, %ymm6;
 	vpxor %ymm5, %ymm4, %ymm4;
@@ -2091,7 +2091,7 @@ FUNC_NAME(enc_blk1_32):
 	vpxor (%rax), %ymm0, %ymm0;
 
 2:
-	call __camellia_enc_blk32;
+	call FUNC_NAME(enc_blk32);
 
 #define STORE_OUTPUT(ymm, offset) \
 	cmpl $(1 + 2 * (offset)), %r9d; \
@@ -2189,7 +2189,7 @@ FUNC_NAME(dec_blk1_32):
 	vpxor (%rax), %ymm0, %ymm0;
 
 2:
-	call __camellia_dec_blk32;
+	call FUNC_NAME(dec_blk32);
 
 	STORE_OUTPUT(ymm7, 0);
 	STORE_OUTPUT(ymm6, 1);
