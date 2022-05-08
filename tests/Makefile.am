@@ -27,7 +27,8 @@ tests_bin = \
 	prime basic keygen pubkey hmac hashtest t-kdf keygrip \
 	fips186-dsa aeswrap pkcs1v2 random dsa-rfc6979 \
 	t-dsa t-ecdsa t-rsa-pss t-rsa-15 \
-	t-ed25519 t-cv25519 t-x448 t-ed448
+	t-ed25519 t-cv25519 t-x448 t-ed448 \
+	t-cipher-modes
 
 tests_bin_last = benchmark bench-slope
 
@@ -58,7 +59,7 @@ standard_ldadd = \
 EXTRA_PROGRAMS = testapi pkbench
 noinst_PROGRAMS = testdrv $(tests_bin) $(tests_bin_last) \
                   fipsdrv rsacvt genhashdata gchash
-noinst_HEADERS = t-common.h
+noinst_HEADERS = t-common.h t-basic-common.h
 
 CLEANFILES = testdrv-build
 

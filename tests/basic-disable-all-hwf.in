@@ -1,4 +1,7 @@
 #!/bin/sh
 
 echo "      now running 'basic' test with all hardware features disabled."
-exec ./basic@EXEEXT@ --disable-hwf all
+./basic@EXEEXT@ --disable-hwf all || exit 1
+
+echo "      now running 't-cipher-modes' test with all hardware features disabled."
+exec ./t-cipher-modes@EXEEXT@ --disable-hwf all
