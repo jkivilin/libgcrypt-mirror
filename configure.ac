@@ -3209,6 +3209,10 @@ if test "$found" = "1" ; then
          # Build with the assembly implementation
          GCRYPT_ASM_DIGESTS="$GCRYPT_ASM_DIGESTS keccak-amd64-avx512.lo"
       ;;
+      aarch64-*-*)
+         # Build with the assembly implementation
+         GCRYPT_ASM_DIGESTS="$GCRYPT_ASM_DIGESTS keccak-armv8-aarch64-ce.lo"
+      ;;
    esac
 
    if test x"$neonsupport" = xyes ; then

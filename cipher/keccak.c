@@ -84,6 +84,18 @@
 #endif /*ENABLE_NEON_SUPPORT*/
 
 
+/* USE_64BIT_ARM_CE_SHA3 indicates whether to enable 64-bit ARMv8.2 crypto
+ * extension assembly code. */
+#undef USE_64BIT_ARM_CE_SHA3
+#ifdef ENABLE_ARM_CRYPTO_SUPPORT
+# if defined(__AARCH64EL__) \
+       && defined(HAVE_COMPATIBLE_GCC_AARCH64_PLATFORM_AS) \
+       && defined(HAVE_GCC_INLINE_ASM_AARCH64_SHA3_SHA512_SM3_SM4)
+#  define USE_64BIT_ARM_CE_SHA3 1
+# endif
+#endif /*ENABLE_ARM_CRYPTO_SUPPORT*/
+
+
 /* USE_S390X_CRYPTO indicates whether to enable zSeries code. */
 #undef USE_S390X_CRYPTO
 #if defined(HAVE_GCC_INLINE_ASM_S390X)
@@ -555,6 +567,69 @@ static const keccak_ops_t keccak_armv7_neon_64_ops =
 #endif /* USE_64BIT_ARM_NEON */
 
 
+/* 64-bit ARMv8.2 CE-SHA3 implementation. */
+#ifdef USE_64BIT_ARM_CE_SHA3
+
+extern unsigned int
+_gcry_keccak_permute_armv8_ce(u64 *state, const u64 *round_constants);
+
+extern size_t
+_gcry_keccak_absorb_armv8_ce(u64 *state, const byte *inbuf, size_t inbuf_lanes,
+                             size_t blocklanes, const u64 *round_constants,
+                             const byte **out_inbuf);
+
+static unsigned int keccak_permute64_armv8_ce(KECCAK_STATE *hd)
+{
+  return _gcry_keccak_permute_armv8_ce(hd->u.state64,
+                                       _gcry_keccak_round_consts_64bit);
+}
+
+static unsigned int
+keccak_absorb_lanes64_armv8_ce(KECCAK_STATE *hd, int pos, const byte *lanes,
+                               unsigned int nlanes, int blocklanes)
+{
+  /* Note, blocklanes may be -1 for permutationless absorb from keccak_final. */
+
+  while (nlanes)
+    {
+      if (pos == 0 && (int)nlanes >= blocklanes)
+        {
+          nlanes =
+            _gcry_keccak_absorb_armv8_ce (hd->u.state64, lanes,
+                                          nlanes, blocklanes,
+                                          _gcry_keccak_round_consts_64bit,
+                                          &lanes);
+        }
+
+      while (nlanes)
+	{
+	  hd->u.state64[pos] ^= buf_get_le64 (lanes);
+	  lanes += 8;
+	  nlanes--;
+
+	  if (++pos == blocklanes)
+	    {
+	      _gcry_keccak_permute_armv8_ce(hd->u.state64,
+                                            _gcry_keccak_round_consts_64bit);
+	      pos = 0;
+	      break;
+	    }
+	}
+    }
+
+  return 0;
+}
+
+static const keccak_ops_t keccak_armv8_ce_64_ops =
+{
+  .permute = keccak_permute64_armv8_ce,
+  .absorb = keccak_absorb_lanes64_armv8_ce,
+  .extract = keccak_extract64,
+};
+
+#endif /* USE_64BIT_ARM_CE_SHA3 */
+
+
 /* Construct generic 32-bit implementation. */
 #ifdef USE_32BIT
 
@@ -980,6 +1055,10 @@ keccak_init (int algo, void *context, unsigned int flags)
 #ifdef USE_64BIT_ARM_NEON
   else if (features & HWF_ARM_NEON)
     ctx->ops = &keccak_armv7_neon_64_ops;
+#endif
+#ifdef USE_64BIT_ARM_CE_SHA3
+  else if ((features & HWF_ARM_NEON) && (features & HWF_ARM_SHA3))
+    ctx->ops = &keccak_armv8_ce_64_ops;
 #endif
 #ifdef USE_64BIT_BMI2
   else if (features & HWF_INTEL_BMI2)
