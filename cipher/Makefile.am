@@ -149,6 +149,7 @@ EXTRA_libcipher_la_SOURCES = \
 	camellia-arm.S camellia-aarch64.S \
 	blake2.c \
 	blake2b-amd64-avx2.S blake2b-amd64-avx512.S \
+	blake2b-armv8-aarch64-ce.S \
 	blake2s-amd64-avx.S blake2s-amd64-avx512.S
 
 gost28147.lo: gost-sb.h

@@ -54,6 +54,17 @@
 # define USE_AVX512 1
 #endif
 
+/* USE_ARM64_CE indicates whether to enable ARMv8 CE/SHA3 extension assembly
+ * code. */
+#undef USE_ARM64_CE
+#ifdef ENABLE_ARM_CRYPTO_SUPPORT
+# if defined(__AARCH64EL__) \
+       && defined(HAVE_COMPATIBLE_GCC_AARCH64_PLATFORM_AS) \
+       && defined(HAVE_GCC_INLINE_ASM_AARCH64_SHA3_SHA512_SM3_SM4)
+#  define USE_ARM64_CE 1
+# endif
+#endif
+
 /* AMD64 assembly implementations use SystemV ABI, ABI conversion and additional
  * stack to store XMM6-XMM15 needed on Win64. */
 #undef ASM_FUNC_ABI
@@ -109,6 +120,9 @@ typedef struct BLAKE2B_CONTEXT_S
 #endif
 #ifdef USE_AVX512
   unsigned int use_avx512:1;
+#endif
+#ifdef USE_ARM64_CE
+  unsigned int use_arm64_ce:1;
 #endif
 } BLAKE2B_CONTEXT;
 
@@ -367,6 +381,12 @@ unsigned int _gcry_blake2b_transform_amd64_avx512(BLAKE2B_STATE *S,
                                                   size_t nblks) ASM_FUNC_ABI;
 #endif
 
+#ifdef USE_ARM64_CE
+unsigned int _gcry_blake2b_transform_armv8_ce(BLAKE2B_STATE *S,
+                                              const void *inblks,
+                                              size_t nblks);
+#endif
+
 static unsigned int blake2b_transform(void *ctx, const void *inblks,
                                       size_t nblks)
 {
@@ -382,6 +402,10 @@ static unsigned int blake2b_transform(void *ctx, const void *inblks,
 #ifdef USE_AVX2
   else if (c->use_avx2)
     nburn = _gcry_blake2b_transform_amd64_avx2(&c->state, inblks, nblks);
+#endif
+#ifdef USE_ARM64_CE
+  else if (c->use_arm64_ce)
+    nburn = _gcry_blake2b_transform_armv8_ce(&c->state, inblks, nblks);
 #endif
   else
     nburn = blake2b_transform_generic(&c->state, inblks, nblks);
@@ -495,6 +519,9 @@ static gcry_err_code_t blake2b_init_ctx(void *ctx, unsigned int flags,
 #endif
 #ifdef USE_AVX512
   c->use_avx512 = !!(features & HWF_INTEL_AVX512);
+#endif
+#ifdef USE_ARM64_CE
+  c->use_arm64_ce = (features & HWF_ARM_NEON) && (features & HWF_ARM_SHA3);
 #endif
 
   c->outlen = dbits / 8;
