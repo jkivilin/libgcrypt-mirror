@@ -61,68 +61,135 @@
 #define ROW4L v6
 #define ROW4H v7
 
-#define RTMP0L v8
-#define RTMP0H v9
-#define RTMP1L v10
-#define RTMP1H v11
+#define M_1_0 v12
+#define M_3_2 v13
+#define M_5_4 v14
+#define M_7_6 v15
+#define M_9_8 v16
+#define M_11_10 v17
+#define M_13_12 v18
+#define M_15_14 v19
 
-#define MA1L  v12
-#define MA1H  v13
-#define MA2L  v14
-#define MA2H  v15
-#define MA3L  v16
-#define MA3H  v17
-#define MA4L  v18
-#define MA4H  v19
+#define MA1L  v20
+#define MA1H  v21
+#define MA2L  v22
+#define MA2H  v23
+#define MA3L  v24
+#define MA3H  v25
+#define MA4L  v26
+#define MA4H  v27
 
-#define MB1L  v20
-#define MB1H  v21
-#define MB2L  v22
-#define MB2H  v23
-#define MB3L  v24
-#define MB3H  v25
-#define MB4L  v26
-#define MB4H  v27
+#define RTMP0L v28
+#define RTMP0H v29
+#define RTMP1L v30
+#define RTMP1H v31
 
 /**********************************************************************
-  blake2b/AVX2
+  blake2b round macros
  **********************************************************************/
+#define VEC_MERGE_LO_HI(dst, lo, hi) \
+        mov dst.16b, hi.16b; \
+        ins dst.d[0], lo.d[0]
+
+#define GATHER_VEC_0_1(m) ext m.16b, M_1_0.16b, M_1_0.16b, #8
+#define GATHER_VEC_0_8(m) zip1 m.2d, M_9_8.2d, M_1_0.2d
+#define GATHER_VEC_0_11(m) ext m.16b, M_11_10.16b, M_1_0.16b, #8
+#define GATHER_VEC_0_12(m) zip1 m.2d, M_13_12.2d, M_1_0.2d
+
+#define GATHER_VEC_1_7(m) zip2 m.2d, M_7_6.2d, M_1_0.2d
+#define GATHER_VEC_1_9(m) zip2 m.2d, M_9_8.2d, M_1_0.2d
+#define GATHER_VEC_1_12(m) VEC_MERGE_LO_HI(m, M_13_12, M_1_0)
+#define GATHER_VEC_1_15(m) zip2 m.2d, M_15_14.2d, M_1_0.2d
+
+#define GATHER_VEC_2_0(m) zip1 m.2d, M_1_0.2d, M_3_2.2d
+#define GATHER_VEC_2_8(m) zip1 m.2d, M_9_8.2d, M_3_2.2d
+#define GATHER_VEC_2_12(m) zip1 m.2d, M_13_12.2d, M_3_2.2d
+#define GATHER_VEC_2_13(m) ext m.16b, M_13_12.16b, M_3_2.16b, #8
+
+#define GATHER_VEC_3_1(m) zip2 m.2d, M_1_0.2d, M_3_2.2d
+#define GATHER_VEC_3_6(m) VEC_MERGE_LO_HI(m, M_7_6, M_3_2)
+#define GATHER_VEC_3_7(m) zip2 m.2d, M_7_6.2d, M_3_2.2d
+#define GATHER_VEC_3_10(m) VEC_MERGE_LO_HI(m, M_11_10, M_3_2)
+#define GATHER_VEC_3_11(m) zip2 m.2d, M_11_10.2d, M_3_2.2d
+#define GATHER_VEC_3_12(m) VEC_MERGE_LO_HI(m, M_13_12, M_3_2)
+
+#define GATHER_VEC_4_0(m) zip1 m.2d, M_1_0.2d, M_5_4.2d
+#define GATHER_VEC_4_1(m) ext m.16b, M_1_0.16b, M_5_4.16b, #8
+#define GATHER_VEC_4_2(m) zip1 m.2d, M_3_2.2d, M_5_4.2d
+#define GATHER_VEC_4_14(m) zip1 m.2d, M_15_14.2d, M_5_4.2d
+
+#define GATHER_VEC_5_2(m) VEC_MERGE_LO_HI(m, M_3_2, M_5_4)
+#define GATHER_VEC_5_4(m) mov m.16b, M_5_4.16b
+#define GATHER_VEC_5_6(m) VEC_MERGE_LO_HI(m, M_7_6, M_5_4)
+#define GATHER_VEC_5_9(m) zip2 m.2d, M_9_8.2d, M_5_4.2d
+#define GATHER_VEC_5_11(m) zip2 m.2d, M_11_10.2d, M_5_4.2d
+#define GATHER_VEC_5_13(m) zip2 m.2d, M_13_12.2d, M_5_4.2d
+
+#define GATHER_VEC_6_0(m) zip1 m.2d, M_1_0.2d, M_7_6.2d
+#define GATHER_VEC_6_2(m) zip1 m.2d, M_3_2.2d, M_7_6.2d
+#define GATHER_VEC_6_4(m) zip1 m.2d, M_5_4.2d, M_7_6.2d
+#define GATHER_VEC_6_14(m) zip1 m.2d, M_15_14.2d, M_7_6.2d
+#define GATHER_VEC_6_15(m) ext m.16b, M_15_14.16b, M_7_6.16b, #8
+
+#define GATHER_VEC_7_0(m) VEC_MERGE_LO_HI(m, M_1_0, M_7_6)
+#define GATHER_VEC_7_2(m) VEC_MERGE_LO_HI(m, M_3_2, M_7_6)
+#define GATHER_VEC_7_4(m) VEC_MERGE_LO_HI(m, M_5_4, M_7_6)
+#define GATHER_VEC_7_5(m) zip2 m.2d, M_5_4.2d, M_7_6.2d
+#define GATHER_VEC_7_13(m) zip2 m.2d, M_13_12.2d, M_7_6.2d
+
+#define GATHER_VEC_8_0(m) zip1 m.2d, M_1_0.2d, M_9_8.2d
+#define GATHER_VEC_8_3(m) ext m.16b, M_3_2.16b, M_9_8.16b, #8
+#define GATHER_VEC_8_9(m) ext m.16b, M_9_8.16b, M_9_8.16b, #8
+#define GATHER_VEC_8_10(m) zip1 m.2d, M_11_10.2d, M_9_8.2d
+
+#define GATHER_VEC_9_1(m) zip2 m.2d, M_1_0.2d, M_9_8.2d
+#define GATHER_VEC_9_7(m) zip2 m.2d, M_7_6.2d, M_9_8.2d
+#define GATHER_VEC_9_14(m) VEC_MERGE_LO_HI(m, M_15_14, M_9_8)
+#define GATHER_VEC_9_15(m) zip2 m.2d, M_15_14.2d, M_9_8.2d
+
+#define GATHER_VEC_10_1(m) ext m.16b, M_1_0.16b, M_11_10.16b, #8
+#define GATHER_VEC_10_2(m) zip1 m.2d, M_3_2.2d, M_11_10.2d
+#define GATHER_VEC_10_6(m) zip1 m.2d, M_7_6.2d, M_11_10.2d
+#define GATHER_VEC_10_8(m) zip1 m.2d, M_9_8.2d, M_11_10.2d
+#define GATHER_VEC_10_12(m) zip1 m.2d, M_13_12.2d, M_11_10.2d
+#define GATHER_VEC_10_13(m) ext m.16b, M_13_12.16b, M_11_10.16b, #8
+
+#define GATHER_VEC_11_2(m) VEC_MERGE_LO_HI(m, M_3_2, M_11_10)
+#define GATHER_VEC_11_9(m) zip2 m.2d, M_9_8.2d, M_11_10.2d
+#define GATHER_VEC_11_13(m) zip2 m.2d, M_13_12.2d, M_11_10.2d
+#define GATHER_VEC_11_14(m) VEC_MERGE_LO_HI(m, M_15_14, M_11_10)
+
+#define GATHER_VEC_12_1(m) ext m.16b, M_1_0.16b, M_13_12.16b, #8
+#define GATHER_VEC_12_11(m) ext m.16b, M_11_10.16b, M_13_12.16b, #8
+
+#define GATHER_VEC_13_2(m) VEC_MERGE_LO_HI(m, M_3_2, M_13_12)
+#define GATHER_VEC_13_3(m) zip2 m.2d, M_3_2.2d, M_13_12.2d
+#define GATHER_VEC_13_8(m) VEC_MERGE_LO_HI(m, M_9_8, M_13_12)
+#define GATHER_VEC_13_9(m) zip2 m.2d, M_9_8.2d, M_13_12.2d
+#define GATHER_VEC_13_12(m) mov m.16b, M_13_12.16b
+
+#define GATHER_VEC_14_6(m) zip1 m.2d, M_7_6.2d, M_15_14.2d
+#define GATHER_VEC_14_11(m) ext m.16b, M_11_10.16b, M_15_14.16b, #8
+#define GATHER_VEC_14_12(m) zip1 m.2d, M_13_12.2d, M_15_14.2d
+
+#define GATHER_VEC_15_4(m) VEC_MERGE_LO_HI(m, M_5_4, M_15_14)
+#define GATHER_VEC_15_5(m) zip2 m.2d, M_5_4.2d, M_15_14.2d
+#define GATHER_VEC_15_13(m) zip2 m.2d, M_13_12.2d, M_15_14.2d
+
+#define GATHER_VEC(m, slo, shi) \
+        GATHER_VEC_##shi##_##slo(m)
 
 #define GATHER_MSG(m1l, m1h, m2l, m2h, m3l, m3h, m4l, m4h, \
                    s0, s1, s2, s3, s4, s5, s6, s7, s8, \
                    s9, s10, s11, s12, s13, s14, s15) \
-        add ADDR0, RINBLKS, #((s0)*8); \
-          add ADDR1, RINBLKS, #((s1)*8); \
-            add ADDR2, RINBLKS, #((s8)*8); \
-              add ADDR3, RINBLKS, #((s9)*8); \
-        ld1 { m1l.1d }, [ADDR0]; \
-        add ADDR0, RINBLKS, #((s4)*8); \
-          ld1 { m2l.1d }, [ADDR1]; \
-          add ADDR1, RINBLKS, #((s5)*8); \
-            ld1 { m3l.1d }, [ADDR2]; \
-            add ADDR2, RINBLKS, #((s12)*8); \
-              ld1 { m4l.1d }, [ADDR3]; \
-              add ADDR3, RINBLKS, #((s13)*8); \
-        ld1 { m1h.1d }, [ADDR0]; \
-        add ADDR0, RINBLKS, #((s2)*8); \
-          ld1 { m2h.1d }, [ADDR1]; \
-          add ADDR1, RINBLKS, #((s3)*8); \
-            ld1 { m3h.1d }, [ADDR2]; \
-            add ADDR2, RINBLKS, #((s10)*8); \
-              ld1 { m4h.1d }, [ADDR3]; \
-              add ADDR3, RINBLKS, #((s11)*8); \
-        ld1 { m1l.d }[1], [ADDR0]; \
-        add ADDR0, RINBLKS, #((s6)*8); \
-          ld1 { m2l.d }[1], [ADDR1]; \
-          add ADDR1, RINBLKS, #((s7)*8); \
-            ld1 { m3l.d }[1], [ADDR2]; \
-            add ADDR2, RINBLKS, #((s14)*8); \
-              ld1 { m4l.d }[1], [ADDR3]; \
-              add ADDR3, RINBLKS, #((s15)*8); \
-        ld1 { m1h.d }[1], [ADDR0]; \
-          ld1 { m2h.d }[1], [ADDR1]; \
-            ld1 { m3h.d }[1], [ADDR2]; \
-              ld1 { m4h.d }[1], [ADDR3];
+        GATHER_VEC(m1l, s0, s2); \
+        GATHER_VEC(m1h, s4, s6); \
+        GATHER_VEC(m2l, s1, s3); \
+        GATHER_VEC(m2h, s5, s7); \
+        GATHER_VEC(m3l, s8, s10); \
+        GATHER_VEC(m3h, s12, s14); \
+        GATHER_VEC(m4l, s9, s11); \
+        GATHER_VEC(m4h, s13, s15);
 
 #define LOAD_MSG_0(m1l, m1h, m2l, m2h, m3l, m3h, m4l, m4h) \
         GATHER_MSG(m1l, m1h, m2l, m2h, m3l, m3h, m4l, m4h, \
@@ -162,17 +229,28 @@
 #define LOAD_MSG(r, m1, m2, m3, m4) \
         LOAD_MSG_##r(m1 ## L, m1 ## H, m2 ## L, m2 ## H, m3 ## L, m3 ## H, m4 ## L, m4 ## H)
 
+#if 1
+/* SHA3/CE accelerated: aws graviton3: 6.05 c/B */
+#define xar_(d,s1,s2,r) xar d.2d,s1.2d,s2.2d,#(r)
+#else
+/* Regular AvdSIMD: aws graviton3: 6.06 c/B */
+#define xar_(d,s1,s2,r) \
+        eor RTMP0L.16b, s1.16b, s2.16b; \
+        shl d.2d, RTMP0L.2d, #(64-r); \
+        sri d.2d, RTMP0L.2d, #(r);
+#endif
+
 #define G(r1l, r1h, r2l, r2h, r3l, r3h, r4l, r4h, ml, mh, ROR_A, ROR_B) \
         add r1l.2d, r1l.2d, ml.2d; \
           add r1h.2d, r1h.2d, mh.2d; \
         add r1l.2d, r1l.2d, r2l.2d; \
           add r1h.2d, r1h.2d, r2h.2d; \
-        xar r4l.2d, r4l.2d, r1l.2d, #(ROR_A); \
-          xar r4h.2d, r4h.2d, r1h.2d, #(ROR_A); \
+        xar_(r4l, r4l, r1l, (ROR_A)); \
+          xar_(r4h, r4h, r1h, (ROR_A)); \
         add r3l.2d, r3l.2d, r4l.2d; \
           add r3h.2d, r3h.2d, r4h.2d; \
-        xar r2l.2d, r2l.2d, r3l.2d, #(ROR_B); \
-          xar r2h.2d, r2h.2d, r3h.2d, #(ROR_B)
+        xar_(r2l, r2l, r3l, (ROR_B)); \
+          xar_(r2h, r2h, r3h, (ROR_B))
 
 #define G1(r1l, r1h, r2l, r2h, r3l, r3h, r4l, r4h, ml, mh) \
         G(r1l, r1h, r2l, r2h, r3l, r3h, r4l, r4h, ml, mh, 32, 24)
@@ -234,46 +312,48 @@ _gcry_blake2b_transform_armv8_ce:
         ld1 { RTMP0L.16b-RTMP0H.16b }, [RSTATET];
         ld1 { ROW1L.16b-ROW2H.16b }, [RSTATEH];
 
-        LOAD_MSG(0, MA1, MA2, MA3, MA4);
         eor ROW4L.16b, ROW4L.16b, RTMP0L.16b;
         eor ROW4H.16b, ROW4H.16b, RTMP0H.16b;
-        LOAD_MSG(1, MB1, MB2, MB3, MB4);
 
 .Loop:
+        ld1 { M_1_0.16b-M_7_6.16b }, [RINBLKS], #64;
+        ld1 { M_9_8.16b-M_15_14.16b }, [RINBLKS];
+        sub RINBLKS, RINBLKS, #64;
         sub RNBLKS, RNBLKS, #1;
 
+        LOAD_MSG(0, MA1, MA2, MA3, MA4);
         ROUND(0, MA1, MA2, MA3, MA4);
-                                      LOAD_MSG(2, MA1, MA2, MA3, MA4);
-        ROUND(1, MB1, MB2, MB3, MB4);
-                                      LOAD_MSG(3, MB1, MB2, MB3, MB4);
+        LOAD_MSG(1, MA1, MA2, MA3, MA4);
+        ROUND(1, MA1, MA2, MA3, MA4);
+        LOAD_MSG(2, MA1, MA2, MA3, MA4);
         ROUND(2, MA1, MA2, MA3, MA4);
-                                      LOAD_MSG(4, MA1, MA2, MA3, MA4);
-        ROUND(3, MB1, MB2, MB3, MB4);
-                                      LOAD_MSG(5, MB1, MB2, MB3, MB4);
+        LOAD_MSG(3, MA1, MA2, MA3, MA4);
+        ROUND(3, MA1, MA2, MA3, MA4);
+        LOAD_MSG(4, MA1, MA2, MA3, MA4);
         ROUND(4, MA1, MA2, MA3, MA4);
-                                      LOAD_MSG(6, MA1, MA2, MA3, MA4);
-        ROUND(5, MB1, MB2, MB3, MB4);
-                                      LOAD_MSG(7, MB1, MB2, MB3, MB4);
+        LOAD_MSG(5, MA1, MA2, MA3, MA4);
+        ROUND(5, MA1, MA2, MA3, MA4);
+        LOAD_MSG(6, MA1, MA2, MA3, MA4);
         ROUND(6, MA1, MA2, MA3, MA4);
-                                      LOAD_MSG(8, MA1, MA2, MA3, MA4);
-        ROUND(7, MB1, MB2, MB3, MB4);
-                                      LOAD_MSG(9, MB1, MB2, MB3, MB4);
+        LOAD_MSG(7, MA1, MA2, MA3, MA4);
+        ROUND(7, MA1, MA2, MA3, MA4);
+        LOAD_MSG(8, MA1, MA2, MA3, MA4);
         ROUND(8, MA1, MA2, MA3, MA4);
-                                      LOAD_MSG(10, MA1, MA2, MA3, MA4);
-        ROUND(9, MB1, MB2, MB3, MB4);
-                                      LOAD_MSG(11, MB1, MB2, MB3, MB4);
+        LOAD_MSG(9, MA1, MA2, MA3, MA4);
+        ROUND(9, MA1, MA2, MA3, MA4);
+        LOAD_MSG(10, MA1, MA2, MA3, MA4);
+        ROUND(10, MA1, MA2, MA3, MA4);
+        LOAD_MSG(11, MA1, MA2, MA3, MA4);
+        ROUND(11, MA1, MA2, MA3, MA4);
         cbz RNBLKS, .Loop_end;
+
+        LOAD_MSG(1, MA1, MA2, MA3, MA4);
 
         ldp ADDR0, ADDR1, [RSTATET];
         add RINBLKS, RINBLKS, #128;
         adds ADDR0, ADDR0, #128;
         adc ADDR1, ADDR1, xzr;
-
-        ROUND(10, MA1, MA2, MA3, MA4);
         stp ADDR0, ADDR1, [RSTATET];
-                                      LOAD_MSG(0, MA1, MA2, MA3, MA4);
-        ROUND(11, MB1, MB2, MB3, MB4);
-                                      LOAD_MSG(1, MB1, MB2, MB3, MB4);
 
         ld1 { RTMP0L.16b-RTMP1H.16b }, [RSTATEH];
 
@@ -298,25 +378,6 @@ _gcry_blake2b_transform_armv8_ce:
         b .Loop;
 
 .Loop_end:
-        ROUND(10, MA1, MA2, MA3, MA4);
-                CLEAR_REG(MA1L);
-                CLEAR_REG(MA2L);
-                CLEAR_REG(MA3L);
-                CLEAR_REG(MA4L);
-                CLEAR_REG(MA1H);
-                CLEAR_REG(MA2H);
-                CLEAR_REG(MA3H);
-                CLEAR_REG(MA4H);
-        ROUND(11, MB1, MB2, MB3, MB4);
-                CLEAR_REG(MB1L);
-                CLEAR_REG(MB2L);
-                CLEAR_REG(MB3L);
-                CLEAR_REG(MB4L);
-                CLEAR_REG(MB1H);
-                CLEAR_REG(MB2H);
-                CLEAR_REG(MB3H);
-                CLEAR_REG(MB4H);
-
         ld1 { RTMP0L.16b-RTMP1H.16b }, [RSTATEH];
 
         eor ROW1L.16b, ROW1L.16b, ROW3L.16b;
@@ -362,29 +423,29 @@ _gcry_blake2b_transform_armv8_ce:
         vpxor (STATE_T)(RSTATE), ROW4, ROW4;
 
         LOAD_MSG(0, MA1, MA2, MA3, MA4);
-        LOAD_MSG(1, MB1, MB2, MB3, MB4);
+        LOAD_MSG(1, MA1, MA2, MA3, MA4);
 
 .Loop:
         ROUND(0, MA1, MA2, MA3, MA4);
                                       LOAD_MSG(2, MA1, MA2, MA3, MA4);
-        ROUND(1, MB1, MB2, MB3, MB4);
-                                      LOAD_MSG(3, MB1, MB2, MB3, MB4);
+        ROUND(1, MA1, MA2, MA3, MA4);
+                                      LOAD_MSG(3, MA1, MA2, MA3, MA4);
         ROUND(2, MA1, MA2, MA3, MA4);
                                       LOAD_MSG(4, MA1, MA2, MA3, MA4);
-        ROUND(3, MB1, MB2, MB3, MB4);
-                                      LOAD_MSG(5, MB1, MB2, MB3, MB4);
+        ROUND(3, MA1, MA2, MA3, MA4);
+                                      LOAD_MSG(5, MA1, MA2, MA3, MA4);
         ROUND(4, MA1, MA2, MA3, MA4);
                                       LOAD_MSG(6, MA1, MA2, MA3, MA4);
-        ROUND(5, MB1, MB2, MB3, MB4);
-                                      LOAD_MSG(7, MB1, MB2, MB3, MB4);
+        ROUND(5, MA1, MA2, MA3, MA4);
+                                      LOAD_MSG(7, MA1, MA2, MA3, MA4);
         ROUND(6, MA1, MA2, MA3, MA4);
                                       LOAD_MSG(8, MA1, MA2, MA3, MA4);
-        ROUND(7, MB1, MB2, MB3, MB4);
-                                      LOAD_MSG(9, MB1, MB2, MB3, MB4);
+        ROUND(7, MA1, MA2, MA3, MA4);
+                                      LOAD_MSG(9, MA1, MA2, MA3, MA4);
         ROUND(8, MA1, MA2, MA3, MA4);
                                       LOAD_MSG(10, MA1, MA2, MA3, MA4);
-        ROUND(9, MB1, MB2, MB3, MB4);
-                                      LOAD_MSG(11, MB1, MB2, MB3, MB4);
+        ROUND(9, MA1, MA2, MA3, MA4);
+                                      LOAD_MSG(11, MA1, MA2, MA3, MA4);
         sub $1, RNBLKS;
         jz .Loop_end;
 
@@ -394,8 +455,8 @@ _gcry_blake2b_transform_armv8_ce:
 
         ROUND(10, MA1, MA2, MA3, MA4);
                                       LOAD_MSG(0, MA1, MA2, MA3, MA4);
-        ROUND(11, MB1, MB2, MB3, MB4);
-                                      LOAD_MSG(1, MB1, MB2, MB3, MB4);
+        ROUND(11, MA1, MA2, MA3, MA4);
+                                      LOAD_MSG(1, MA1, MA2, MA3, MA4);
 
         vpxor ROW3, ROW1, ROW1;
         vpxor ROW4, ROW2, ROW2;
@@ -415,7 +476,7 @@ _gcry_blake2b_transform_armv8_ce:
 
 .Loop_end:
         ROUND(10, MA1, MA2, MA3, MA4);
-        ROUND(11, MB1, MB2, MB3, MB4);
+        ROUND(11, MA1, MA2, MA3, MA4);
 
         vpxor ROW3, ROW1, ROW1;
         vpxor ROW4, ROW2, ROW2;
