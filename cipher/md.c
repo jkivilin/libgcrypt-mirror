@@ -626,11 +626,16 @@ static gcry_err_code_t
 md_copy (gcry_md_hd_t ahd, gcry_md_hd_t *b_hd)
 {
   gcry_err_code_t err = 0;
-  struct gcry_md_context *a = ahd->ctx;
+  struct gcry_md_context *a;
   struct gcry_md_context *b;
   GcryDigestEntry *ar, *br;
   gcry_md_hd_t bhd;
   size_t n;
+
+  if (!ahd || !b_hd)
+    return GPG_ERR_INV_ARG;
+
+  a = ahd->ctx;
 
   if (ahd->bufpos)
     md_write (ahd, NULL, 0);
@@ -693,7 +698,7 @@ _gcry_md_copy (gcry_md_hd_t *handle, gcry_md_hd_t hd)
   gcry_err_code_t rc;
 
   rc = md_copy (hd, handle);
-  if (rc)
+  if (rc && handle)
     *handle = NULL;
   return rc;
 }

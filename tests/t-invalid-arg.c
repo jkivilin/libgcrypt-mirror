@@ -100,6 +100,7 @@ static void
 check_md(void)
 {
   gcry_md_hd_t hd = NULL;
+  gcry_md_hd_t hd2 = NULL;
   gcry_error_t err;
 
   /*-------------------------------------------------------------------------*/
@@ -152,8 +153,22 @@ check_md(void)
   EXPECT_TRUE(err == 0,
 	      ("gcry_md_enable(SHA256) returned %x!\n", err));
 
+  /*-------------------------------------------------------------------------*/
+  /* gcry_md_copy: destination pointer NULL.
+   *  Expect: returns GPG_ERR_INV_ARG. */
+  err = gcry_md_copy (NULL, hd);
+  EXPECT_ERROR(GPG_ERR_INV_ARG, err,
+	       ("gcry_md_copy(NULL, hd) returned %x!\n", err));
+
+  /* gcry_md_copy: source pointer NULL.
+   *  Expect: returns GPG_ERR_INV_ARG. */
+  err = gcry_md_copy (&hd2, NULL);
+  EXPECT_ERROR(GPG_ERR_INV_ARG, err,
+	       ("gcry_md_copy(&hd2, NULL) returned %x!\n", err));
+
 out:
   gcry_md_close (hd);
+  gcry_md_close (hd2);
 }
 
 
