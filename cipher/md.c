@@ -550,10 +550,15 @@ _gcry_md_open (gcry_md_hd_t *h, int algo, unsigned int flags)
 static gcry_err_code_t
 md_enable (gcry_md_hd_t hd, int algorithm)
 {
-  struct gcry_md_context *h = hd->ctx;
+  struct gcry_md_context *h;
   const gcry_md_spec_t *spec;
   GcryDigestEntry *entry;
   gcry_err_code_t err = 0;
+
+  if (!hd)
+    return GPG_ERR_INV_ARG;
+
+  h = hd->ctx;
 
   for (entry = h->list; entry; entry = entry->next)
     if (entry->spec->algo == algorithm)

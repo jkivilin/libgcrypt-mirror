@@ -68,6 +68,7 @@ check_generic(void)
   gcry_error_t err;
   const char *pc;
 
+  /*-------------------------------------------------------------------------*/
   /* gcry_check_version: NULL input pointer.
    *  Expect: returns pointer to library's version number string. */
   pc = gcry_check_version (NULL);
@@ -83,6 +84,7 @@ check_generic(void)
   EXPECT_TRUE(pc == NULL,
 	      ("gcry_check_version(NULL) returned NULL pointer!\n"));
 
+  /*-------------------------------------------------------------------------*/
   /* gcry_control: unsupported command.
    *  Expect: returns GPG_ERR_INV_OP. */
   err = gcry_control (-1);
@@ -100,6 +102,7 @@ check_md(void)
   gcry_md_hd_t hd = NULL;
   gcry_error_t err;
 
+  /*-------------------------------------------------------------------------*/
   /* gcry_md_open: hd pointer NULL.
    *  Expect: returns GPG_ERR_INV_ARG. */
   err = gcry_md_open (NULL, GCRY_MD_SHA256, 0);
@@ -118,14 +121,36 @@ check_md(void)
   EXPECT_ERROR(GPG_ERR_INV_ARG, err,
 	       ("gcry_md_open(flags == -1) returned %x!\n", err));
 
-  /* gcry_md_open: hd pointer NULL.
-   *  Expect: returns. */
-  gcry_md_close (NULL);
-
   /* Prepare MD context for follow up tests. */
   err = gcry_md_open (&hd, GCRY_MD_SHA256, 0);
   EXPECT_TRUE(err == 0,
 	      ("gcry_md_open(SHA256) returned %x!\n", err));
+  EXPECT_TRUE(hd != NULL,
+	      ("gcry_md_open(SHA256) returned NULL hd!\n"));
+
+  /*-------------------------------------------------------------------------*/
+  /* gcry_md_close: hd pointer NULL.
+   *  Expect: returns. */
+  gcry_md_close (NULL);
+
+  /*-------------------------------------------------------------------------*/
+  /* gcry_md_enable: hd pointer NULL.
+   *  Expect: returns GPG_ERR_INV_ARG. */
+  err = gcry_md_enable (NULL, GCRY_MD_SHA256);
+  EXPECT_ERROR(GPG_ERR_INV_ARG, err,
+	       ("gcry_md_enable(hd == NULL) returned %x!\n", err));
+
+  /* gcry_md_enable: unsupported algo
+   *  Expect: returns GPG_ERR_INV_ARG. */
+  err = gcry_md_enable (hd, -1);
+  EXPECT_ERROR(GPG_ERR_DIGEST_ALGO, err,
+	       ("gcry_md_enable(algo == -1) returned %x!\n", err));
+
+  /* gcry_md_enable: already enabled algo
+   *  Expect: success. */
+  err = gcry_md_enable (hd, GCRY_MD_SHA256);
+  EXPECT_TRUE(err == 0,
+	      ("gcry_md_enable(SHA256) returned %x!\n", err));
 
 out:
   gcry_md_close (hd);
