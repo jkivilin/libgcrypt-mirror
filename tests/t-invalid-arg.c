@@ -53,6 +53,16 @@ static int in_fips_mode;
 
 
 static void
+log_handler (void *priv, int level, const char *fmt, va_list ap)
+{
+  (void)priv;
+  (void)level;
+  (void)fmt;
+  (void)ap;
+}
+
+
+static void
 check_generic(void)
 {
   gcry_error_t err;
@@ -80,6 +90,45 @@ check_generic(void)
 	       ("gcry_control(-1) returned %x!\n", err));
 
 out:
+}
+
+
+
+static void
+check_md(void)
+{
+  gcry_md_hd_t hd = NULL;
+  gcry_error_t err;
+
+  /* gcry_md_open: hd pointer NULL.
+   *  Expect: returns GPG_ERR_INV_ARG. */
+  err = gcry_md_open (NULL, GCRY_MD_SHA256, 0);
+  EXPECT_ERROR(GPG_ERR_INV_ARG, err,
+	       ("gcry_md_open(hd ptr == NULL) returned %x!\n", err));
+
+  /* gcry_md_open: unsupported algo
+   *  Expect: returns GPG_ERR_INV_ARG. */
+  err = gcry_md_open (&hd, -1, 0);
+  EXPECT_ERROR(GPG_ERR_DIGEST_ALGO, err,
+	       ("gcry_md_open(algo == -1) returned %x!\n", err));
+
+  /* gcry_md_open: unsupported flags
+   *  Expect: returns GPG_ERR_INV_ARG. */
+  err = gcry_md_open (&hd, GCRY_MD_SHA256, -1);
+  EXPECT_ERROR(GPG_ERR_INV_ARG, err,
+	       ("gcry_md_open(flags == -1) returned %x!\n", err));
+
+  /* gcry_md_open: hd pointer NULL.
+   *  Expect: returns. */
+  gcry_md_close (NULL);
+
+  /* Prepare MD context for follow up tests. */
+  err = gcry_md_open (&hd, GCRY_MD_SHA256, 0);
+  EXPECT_TRUE(err == 0,
+	      ("gcry_md_open(SHA256) returned %x!\n", err));
+
+out:
+  gcry_md_close (hd);
 }
 
 
@@ -136,8 +185,11 @@ main (int argc, char **argv)
   if (debug)
     xgcry_control ((GCRYCTL_SET_DEBUG_FLAGS, 1u, 0));
 
+  gcry_set_log_handler (log_handler, NULL);
+
   {
       check_generic ();
+      check_md ();
   }
 
   return error_count ? 1 : 0;
