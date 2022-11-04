@@ -416,25 +416,6 @@ _gcry_sha256_transform_amd64_avx2:
 
 	jmp	.Last_block_enter
 
-.Lonly_one_block:
-
-	/* ; load initial digest */
-	mov	a,[4*0 + CTX]
-	mov	b,[4*1 + CTX]
-	mov	c,[4*2 + CTX]
-	mov	d,[4*3 + CTX]
-	mov	e,[4*4 + CTX]
-	mov	f,[4*5 + CTX]
-	mov	g,[4*6 + CTX]
-	mov	h,[4*7 + CTX]
-
-	vmovdqa	BYTE_FLIP_MASK, [.LPSHUFFLE_BYTE_FLIP_MASK ADD_RIP]
-	vmovdqa	SHUF_00BA, [.L_SHUF_00BA ADD_RIP]
-	vmovdqa	SHUF_DC00, [.L_SHUF_DC00 ADD_RIP]
-
-	mov	[rsp + _CTX], CTX
-	jmp	.Ldo_last_block
-
 .Ldone_hash:
 	vzeroall
 
