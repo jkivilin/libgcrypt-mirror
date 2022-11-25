@@ -110,10 +110,18 @@
 #define y2 xmm21
 #define y3 xmm22
 
+#define w0  rax
+#define w2  r10
+#define w15 r11
+#define wT0 rbp
+#define wT1 rbx
+
 /* Local variables (stack frame) */
 #define frame_XFER         0
 #define frame_XFER_size    (4*4*8)
-#define frame_size         (frame_XFER + frame_XFER_size)
+#define frame_GPRSAVE      (frame_XFER + frame_XFER_size)
+#define frame_GPRSAVE_size (2*8)
+#define frame_size         (frame_GPRSAVE + frame_GPRSAVE_size)
 
 #define clear_reg(x) vpxorq x,x,x
 
@@ -166,73 +174,51 @@
 	vpaddq h, h, y1; \
 	vpaddq h, h, y0; /* h += Sum0 (a) + Maj (a, b, c) */
 
+#define MESSAGE_EXPAND_PART1(I) \
+	mov w15, [rsp + frame_XFER + 8*(((I)-15) & 0x0f)]; \
+	mov w0, [rsp + frame_XFER + 8*((I) & 0x0f)]; \
+	rorx wT0, w15, 1; \
+	rorx wT1, w15, 8; \
+	shr w15, 7; \
+	xor wT0, wT1; \
+	xor w15, wT0; \
+	lea w0, [w0 + w15];
+
+#define MESSAGE_EXPAND_PART2(I) \
+	mov w2, [rsp + frame_XFER + 8*(((I)-2) & 0x0f)]; \
+	add w0, [rsp + frame_XFER + 8*(((I)-7) & 0x0f)]; \
+	rorx wT0, w2, 19; \
+	rorx wT1, w2, 61; \
+	shr w2, 6; \
+	xor wT0, wT1; \
+	add w0, [TBL + 4*32 + 8*(I)]; \
+	xor w2, wT0; \
+	lea w0, [w0 + w2]; \
+	mov [rsp + frame_XFER + 8*((I) & 0x0f)], w0;
+
 #define FOUR_ROUNDS_AND_SCHED(X, Y_0, Y_1, Y_2, Y_3, a, b, c, d, e, f, g, h) \
 	/*;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;; RND N + 0 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;; */; \
-		vmovdqa		YTMP0, Y_3; \
-		vmovdqa		YTMP1, Y_1; \
-		/* Extract w[t-7] */; \
-		vpermt2q	YTMP0, PERM_VPALIGNR_8, Y_2	/* YTMP0 = W[-7] */; \
-		/* Calculate w[t-16] + w[t-7] */; \
-		vpaddq		YTMP0, YTMP0, Y_0		/* YTMP0 = W[-7] + W[-16] */; \
-		/* Extract w[t-15] */; \
-		vpermt2q	YTMP1, PERM_VPALIGNR_8, Y_0	/* YTMP1 = W[-15] */; \
+		MESSAGE_EXPAND_PART1(X*4+0); \
 	ONE_ROUND_PART1(rsp+frame_XFER+0*8+X*32, a, b, c, d, e, f, g, h); \
-		\
-		/* Calculate sigma0 */; \
-		\
-		/* Calculate w[t-15] ror 1 */; \
-		vprorq		YTMP3, YTMP1, 1;		/* YTMP3 = W[-15] ror 1 */; \
-		/* Calculate w[t-15] shr 7 */; \
-		vpsrlq		YTMP4, YTMP1, 7			/* YTMP4 = W[-15] >> 7 */; \
-	\
+		MESSAGE_EXPAND_PART2(X*4+0); \
 	ONE_ROUND_PART2(a, b, c, d, e, f, g, h); \
 	\
 	/*;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;; RND N + 1 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;; */; \
-		/* Calculate w[t-15] ror 8 */; \
-		vprorq		YTMP1, YTMP1, 8			/* YTMP1 = W[-15] ror 8 */; \
-		/* XOR the three components */; \
-		vpternlogq	YTMP1, YTMP3, YTMP4, 0x96	/* YTMP1 = s0 = W[-15] ror 1 ^ W[-15] >> 7 ^ W[-15] ror 8 */; \
-		\
-		/* Add three components, w[t-16], w[t-7] and sigma0 */; \
-		vpaddq		YTMP0, YTMP0, YTMP1		/* YTMP0 = W[-16] + W[-7] + s0 */; \
+		MESSAGE_EXPAND_PART1(X*4+1); \
 	ONE_ROUND_PART1(rsp+frame_XFER+1*8+X*32, h, a, b, c, d, e, f, g); \
-		/* Move to appropriate lanes for calculating w[16] and w[17] */; \
-		vshufi64x2	Y_0, YTMP0, YTMP0, 0x0		/* Y_0 = W[-16] + W[-7] + s0 {BABA} */; \
-		\
-		/* Calculate w[16] and w[17] in both 128 bit lanes */; \
-		\
-		/* Calculate sigma1 for w[16] and w[17] on both 128 bit lanes */; \
-		vshufi64x2	YTMP2, Y_3, Y_3, 0b11		/* YTMP2 = W[-2] {BABA} */; \
-		vpsrlq		YTMP4, YTMP2, 6			/* YTMP4 = W[-2] >> 6 {BABA} */; \
-	\
+		MESSAGE_EXPAND_PART2(X*4+1); \
 	ONE_ROUND_PART2(h, a, b, c, d, e, f, g); \
 	\
 	/*;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;; RND N + 2 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;; */; \
-		vprorq		YTMP3, YTMP2, 19		/* YTMP3 = W[-2] ror 19 {BABA} */; \
-		vprorq		YTMP1, YTMP2, 61		/* YTMP3 = W[-2] ror 61 {BABA} */; \
-		vpternlogq	YTMP4, YTMP3, YTMP1, 0x96	/* YTMP4 = s1 = (W[-2] ror 19) ^ (W[-2] ror 61) ^ (W[-2] >> 6) {BABA} */; \
-		\
+		MESSAGE_EXPAND_PART1(X*4+2); \
 	ONE_ROUND_PART1(rsp+frame_XFER+2*8+X*32, g, h, a, b, c, d, e, f); \
-		/* Add sigma1 to the other compunents to get w[16] and w[17] */; \
-		vpaddq		Y_0, Y_0, YTMP4			/* Y_0 = {W[1], W[0], W[1], W[0]} */; \
-		\
-		/* Calculate sigma1 for w[18] and w[19] for upper 128 bit lane */; \
-		vpsrlq		YTMP4, Y_0, 6			/* YTMP4 = W[-2] >> 6 {DC--} */; \
-	\
+		MESSAGE_EXPAND_PART2(X*4+2); \
 	ONE_ROUND_PART2(g, h, a, b, c, d, e, f); \
 	\
 	/*;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;; RND N + 3 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;; */; \
-		vprorq		YTMP3, Y_0, 19			/* YTMP3 = W[-2] ror 19 {DC--} */; \
-		vprorq		YTMP1, Y_0, 61			/* YTMP1 = W[-2] ror 61 {DC--} */; \
-		vpternlogq	YTMP4, YTMP3, YTMP1, 0x96	/* YTMP4 = s1 = (W[-2] ror 19) ^ (W[-2] ror 61) ^ (W[-2] >> 6) {DC--} */; \
-		\
+		MESSAGE_EXPAND_PART1(X*4+3); \
 	ONE_ROUND_PART1(rsp+frame_XFER+3*8+X*32, f, g, h, a, b, c, d, e); \
-		/* Add the sigma0 + w[t-7] + w[t-16] for w[18] and w[19] to newly calculated sigma1 to get w[18] and w[19] */; \
-		/* Form w[19, w[18], w17], w[16] */; \
-		vpaddq		Y_0{MASK_DC_00}, YTMP0, YTMP4	/* YTMP2 = {W[3], W[2], W[1], W[0]} */; \
-		\
-		vpaddq		XFER, Y_0, [TBL + (4+X)*32]; \
-		vmovdqa		[rsp + frame_XFER + X*32], XFER; \
+		MESSAGE_EXPAND_PART2(X*4+3); \
 	ONE_ROUND_PART2(f, g, h, a, b, c, d, e)
 
 #define ONE_ROUND(XFERIN, a, b, c, d, e, f, g, h) \
@@ -273,6 +259,12 @@ _gcry_sha512_transform_amd64_avx512:
 	CFI_DEF_CFA_REGISTER(RSP_SAVE);
 	sub	rsp, frame_size
 	and	rsp, ~(0x40 - 1)
+
+	/* Save GPRs */
+	mov	[rsp + frame_GPRSAVE + 8 * 0], rbp
+	CFI_REG_ON_STACK(rbp, frame_GPRSAVE + 8 * 0)
+	mov	[rsp + frame_GPRSAVE + 8 * 1], rbx
+	CFI_REG_ON_STACK(rbx, frame_GPRSAVE + 8 * 1)
 
 	/*; load initial digest */
 	vmovq	a,[8*0 + CTX]
@@ -376,6 +368,12 @@ _gcry_sha512_transform_amd64_avx512:
 	addm([8*6 + CTX],g)
 	addm([8*7 + CTX],h)
 	kxord MASK_DC_00, MASK_DC_00, MASK_DC_00
+
+	/* Restore GPRs */
+	mov	rbp, [rsp + frame_GPRSAVE + 8 * 0]
+	CFI_RESTORE(rbp)
+	mov	rbx, [rsp + frame_GPRSAVE + 8 * 1]
+	CFI_RESTORE(rbx)
 
 	vzeroall
 	vmovdqa	[rsp + frame_XFER + 0*32], ymm0 /* burn stack */

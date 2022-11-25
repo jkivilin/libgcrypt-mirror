@@ -66,9 +66,7 @@
 
 /* vector 32-bit rotation to left */
 #define vec_rol(reg, nleft, tmp) \
-	vpslld $(nleft), reg, tmp;		\
-	vpsrld $(32 - (nleft)), reg, reg;	\
-	vpor tmp, reg, reg;
+	vprold $(nleft), reg, reg;
 
 /* vector 32-bit rotation to right */
 #define vec_ror(reg, nright, tmp) \
@@ -102,6 +100,7 @@
  * Paper is also available at: http://www.ii.uib.no/~osvik/pub/aes3.pdf
  *
  */
+
 #define SBOX0(r0, r1, r2, r3, r4) \
 	vpxor	r0, r3, r3;		vmovdqa	r1, r4;			\
 	vpand	r3, r1, r1;		vpxor	r2, r4, r4;		\
@@ -317,18 +316,14 @@
 #define LINEAR_TRANSFORMATION(r0, r1, r2, r3, r4) \
 	vec_rol(r0, 13, r4);	\
 	vec_rol(r2, 3, r4);	\
-	vpxor r0, r1, r1;	\
-	vpxor r2, r1, r1;	\
+	vpternlogd $0x96, r2, r0, r1;	\
 	vpslld $3, r0, r4;	\
-	vpxor r2, r3, r3;	\
-	vpxor r4, r3, r3;	\
+	vpternlogd $0x96, r4, r2, r3;	\
 	vec_rol(r1, 1, r4);	\
 	vec_rol(r3, 7, r4);	\
-	vpxor r1, r0, r0;	\
-	vpxor r3, r0, r0;	\
+	vpternlogd $0x96, r3, r1, r0;	\
 	vpslld $7, r1, r4;	\
-	vpxor r3, r2, r2;	\
-	vpxor r4, r2, r2;	\
+	vpternlogd $0x96, r4, r3, r2;	\
 	vec_rol(r0, 5, r4);	\
 	vec_rol(r2, 22, r4);
 
@@ -337,17 +332,13 @@
 	vec_ror(r2, 22, r4);	\
 	vec_ror(r0, 5, r4);	\
 	vpslld $7, r1, r4;	\
-	vpxor r3, r2, r2;	\
-	vpxor r4, r2, r2;	\
-	vpxor r1, r0, r0;	\
-	vpxor r3, r0, r0;	\
+	vpternlogd $0x96, r4, r3, r2;	\
+	vpternlogd $0x96, r3, r1, r0;	\
 	vec_ror(r3, 7, r4);	\
 	vec_ror(r1, 1, r4);	\
 	vpslld $3, r0, r4;	\
-	vpxor r2, r3, r3;	\
-	vpxor r4, r3, r3;	\
-	vpxor r0, r1, r1;	\
-	vpxor r2, r1, r1;	\
+	vpternlogd $0x96, r4, r2, r3;	\
+	vpternlogd $0x96, r2, r0, r1;	\
 	vec_ror(r2, 3, r4);	\
 	vec_ror(r0, 13, r4);
 
