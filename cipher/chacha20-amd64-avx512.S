@@ -61,6 +61,38 @@
 #define X13 %zmm13
 #define X14 %zmm14
 #define X15 %zmm15
+#define X0y %ymm0
+#define X1y %ymm1
+#define X2y %ymm2
+#define X3y %ymm3
+#define X4y %ymm4
+#define X5y %ymm5
+#define X6y %ymm6
+#define X7y %ymm7
+#define X8y %ymm8
+#define X9y %ymm9
+#define X10y %ymm10
+#define X11y %ymm11
+#define X12y %ymm12
+#define X13y %ymm13
+#define X14y %ymm14
+#define X15y %ymm15
+#define X0x %xmm0
+#define X1x %xmm1
+#define X2x %xmm2
+#define X3x %xmm3
+#define X4x %xmm4
+#define X5x %xmm5
+#define X6x %xmm6
+#define X7x %xmm7
+#define X8x %xmm8
+#define X9x %xmm9
+#define X10x %xmm10
+#define X11x %xmm11
+#define X12x %xmm12
+#define X13x %xmm13
+#define X14x %xmm14
+#define X15x %xmm15
 
 #define TMP0 %zmm16
 #define TMP1 %zmm17
@@ -114,6 +146,12 @@
 	vshufi32x4 $0xdd, x2, t2, x3; \
 	vshufi32x4 $0x88, x2, t2, x2;
 
+/* 2x2 128-bit matrix transpose */
+#define transpose_16byte_2x2(x0,x1,t1) \
+	vmovdqa    x0, t1; \
+	vperm2i128 $0x20, x1, x0, x0; \
+	vperm2i128 $0x31, x1, t1, x1;
+
 #define xor_src_dst_4x4(dst, src, offset, add, x0, x4, x8, x12) \
 	vpxord (offset + 0 * (add))(src), x0, x0; \
 	vpxord (offset + 1 * (add))(src), x4, x4; \
@@ -164,30 +202,79 @@
 	PLUS(c1,d1); PLUS(c2,d2); XOR(b1,c1); XOR(b2,c2);	\
 	    ROTATE2(b1, b2, 7);
 
+/**********************************************************************
+  1-way/2-way (xmm), 4-way (ymm) 8-way chacha20 (zmm)
+ **********************************************************************/
+
+#define ROTATE(v1,c)			\
+	vprold $(c), v1, v1;		\
+
+#define WORD_SHUF(v1,shuf)		\
+	vpshufd $shuf, v1, v1;
+
+#define QUARTERROUND(x0,x1,x2,x3,shuf_x1,shuf_x2,shuf_x3) \
+	PLUS(x0, x1); XOR(x3, x0); ROTATE(x3, 16); \
+	PLUS(x2, x3); XOR(x1, x2); ROTATE(x1, 12); \
+	PLUS(x0, x1); XOR(x3, x0); ROTATE(x3, 8); \
+	PLUS(x2, x3); \
+	  WORD_SHUF(x3, shuf_x3); \
+		      XOR(x1, x2); \
+	  WORD_SHUF(x2, shuf_x2); \
+				   ROTATE(x1, 7); \
+	  WORD_SHUF(x1, shuf_x1);
+
 .align 64
 ELF(.type _gcry_chacha20_amd64_avx512_data,@object;)
 _gcry_chacha20_amd64_avx512_data:
-.Linc_counter:
-	.byte 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+.Lcounter_0_1_2_3:
+.Lcounter_0_1:
+	.long 0,0,0,0
 .Lone:
 	.long 1,0,0,0
+.Lcounter_2_3:
+.Ltwo:
+	.long 2,0,0,0
+.Lthree:
+	.long 3,0,0,0
+.Lcounter_4_5_6_7:
+	.long 4,0,0,0
+	.long 5,0,0,0
+	.long 6,0,0,0
+	.long 7,0,0,0
+.Leight:
+	.long 8,0,0,0
+	.long 8,0,0,0
+	.long 8,0,0,0
+	.long 8,0,0,0
+.Lfour:
+	.long 4,0,0,0
+	.long 4,0,0,0
+.Linc_counter:
+	.byte 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
 ELF(.size _gcry_chacha20_amd64_avx512_data,.-_gcry_chacha20_amd64_avx512_data)
 
 .align 16
-.globl _gcry_chacha20_amd64_avx512_blocks16
-ELF(.type _gcry_chacha20_amd64_avx512_blocks16,@function;)
-_gcry_chacha20_amd64_avx512_blocks16:
+.globl _gcry_chacha20_amd64_avx512_blocks
+ELF(.type _gcry_chacha20_amd64_avx512_blocks,@function;)
+_gcry_chacha20_amd64_avx512_blocks:
 	/* input:
 	 *	%rdi: input
 	 *	%rsi: dst
 	 *	%rdx: src
-	 *	%rcx: nblks (multiple of 16)
+	 *	%rcx: nblks
 	 */
 	CFI_STARTPROC();
 
 	vpxord %xmm16, %xmm16, %xmm16;
 	vpopcntb %zmm16, %zmm16; /* spec stop for old AVX512 CPUs */
 
+	cmpq $1, NBLKS;
+	je .Lfast_single_block_handling;
+
+	cmpq $16, NBLKS;
+	jb .Lskip16;
+
+	/* Load constants */
 	vpmovzxbd .Linc_counter rRIP, COUNTER_ADD;
 
 	/* Preload state */
@@ -205,12 +292,13 @@ _gcry_chacha20_amd64_avx512_blocks16:
 
 .align 16
 .Loop16:
+	/* Process 16 ChaCha20 blocks */
 	movl $20, ROUND;
+	subq $16, NBLKS;
 
 	/* Construct counter vectors X12 and X13 */
-	vpbroadcastd (12 * 4)(INPUT), X12;
+	vpaddd (12 * 4)(INPUT){1to16}, COUNTER_ADD, X12;
 	vpbroadcastd (13 * 4)(INPUT), X13;
-	vpaddd COUNTER_ADD, X12, X12;
 	vpcmpud $6, X12, COUNTER_ADD, %k2;
 	vpaddd .Lone rRIP {1to16}, X13, X13{%k2};
 	vmovdqa32 X12, X12_SAVE;
@@ -235,19 +323,18 @@ _gcry_chacha20_amd64_avx512_blocks16:
 
 	/* Update counter */
 	addq $16, (12 * 4)(INPUT);
-	jmp .Lround2_entry;
+	jmp .Lround2_entry_16;
 
 .align 16
-.Lround2:
+.Lround2_16:
 	QUARTERROUND2(X2, X7,  X8, X13,   X3, X4,  X9, X14)
 	QUARTERROUND2(X0, X4,  X8, X12,   X1, X5,  X9, X13)
-.Lround2_entry:
-	subl $2, ROUND;
+.Lround2_entry_16:
 	QUARTERROUND2(X2, X6, X10, X14,   X3, X7, X11, X15)
 	QUARTERROUND2(X0, X5, X10, X15,   X1, X6, X11, X12)
-	jnz .Lround2;
+	subl $2, ROUND;
+	jnz .Lround2_16;
 
-.Lround2_end:
 	PLUS(X0, S0);
 	PLUS(X1, S1);
 	PLUS(X5, S5);
@@ -280,21 +367,255 @@ _gcry_chacha20_amd64_avx512_blocks16:
 	transpose_16byte_4x4(X3, X7, X11, X15, TMP0, TMP1);
 	xor_src_dst_4x4(DST, SRC, (64 * 3), (64 * 4), X3, X7, X11, X15);
 
-	subq $16, NBLKS;
 	leaq (16 * 64)(SRC), SRC;
 	leaq (16 * 64)(DST), DST;
-	jnz .Loop16;
+	cmpq $16, NBLKS;
+	jae .Loop16;
 
 	/* clear the used vector registers */
+	vzeroupper;
 	clear_zmm16_zmm31();
-	kxord %k2, %k2, %k2;
+	kxorq %k2, %k2, %k2;
+
+	cmpq $0, NBLKS;
+	je .Ldone;
+
+.align 8
+.Lskip16:
+	cmpq $8, NBLKS;
+	jb .Lskip8;
+
+	/* Load constants */
+	vmovdqa32 .Lcounter_0_1_2_3 rRIP, X4;
+	vmovdqa32 .Lcounter_4_5_6_7 rRIP, X5;
+
+	/* Load state */
+	vbroadcasti32x4 (0 * 4)(INPUT), X10;
+	vbroadcasti32x4 (4 * 4)(INPUT), X11;
+	vbroadcasti32x4 (8 * 4)(INPUT), X12;
+	vbroadcasti32x4 (12 * 4)(INPUT), X13;
+
+	/* Process eight ChaCha20 blocks (ZMM) */
+	movl $20, ROUND;
+	subq $8, NBLKS;
+
+	vmovdqa32 X10, X0;
+	vmovdqa32 X11, X1;
+	vmovdqa32 X12, X2;
+	vpaddq X4, X13, X3;
+	vmovdqa32 X3, X6;
+
+	vmovdqa32 X10, X8;
+	vmovdqa32 X11, X9;
+	vmovdqa32 X12, X14;
+	vpaddq X5, X13, X15;
+	vmovdqa32 X15, X7;
+
+	vpaddq .Leight rRIP, X13, X13; /* Update counter */
+
+.align 16
+.Lround2_8:
+	QUARTERROUND(X0, X1, X2,  X3,  0x39, 0x4e, 0x93);
+	QUARTERROUND(X8, X9, X14, X15, 0x39, 0x4e, 0x93);
+	QUARTERROUND(X0, X1, X2,  X3,  0x93, 0x4e, 0x39);
+	QUARTERROUND(X8, X9, X14, X15, 0x93, 0x4e, 0x39);
+	subl $2, ROUND;
+	jnz .Lround2_8;
+
+	PLUS(X0, X10);
+	PLUS(X1, X11);
+	PLUS(X2, X12);
+	PLUS(X3, X6);
+
+	PLUS(X8, X10);
+	PLUS(X9, X11);
+	PLUS(X14, X12);
+	PLUS(X15, X7);
+
+	transpose_16byte_4x4(X0, X1, X2, X3, X6, X7);
+	xor_src_dst_4x4(DST, SRC, 0 * 16, 4 * 16, X0, X1, X2, X3);
+	transpose_16byte_4x4(X8, X9, X14, X15, X6, X7);
+	xor_src_dst_4x4(DST, SRC, 16 * 16, 4 * 16, X8, X9, X14, X15);
+	lea (8 * 64)(DST), DST;
+	lea (8 * 64)(SRC), SRC;
+
+	/* Store counter */
+	vmovdqu X13x, (12 * 4)(INPUT);
+
+	vzeroupper;
+
+.align 8
+.Lskip8:
+	cmpq $0, NBLKS;
+	je .Ldone;
+
+	/* Load constants */
+	vmovdqa .Lcounter_0_1 rRIP, X4y;
+	vmovdqa .Lcounter_2_3 rRIP, X5y;
+
+	/* Load state */
+	vbroadcasti128 (0 * 4)(INPUT), X10y;
+	vbroadcasti128 (4 * 4)(INPUT), X11y;
+	vbroadcasti128 (8 * 4)(INPUT), X12y;
+	vbroadcasti128 (12 * 4)(INPUT), X13y;
+
+	cmpq $4, NBLKS;
+	jb .Lskip4;
+
+	/* Process four ChaCha20 blocks (YMM) */
+	movl $20, ROUND;
+	subq $4, NBLKS;
+
+	vmovdqa X10y, X0y;
+	vmovdqa X11y, X1y;
+	vmovdqa X12y, X2y;
+	vpaddq X4y, X13y, X3y;
+	vmovdqa X3y, X6y;
+
+	vmovdqa X10y, X8y;
+	vmovdqa X11y, X9y;
+	vmovdqa X12y, X14y;
+	vpaddq X5y, X13y, X15y;
+	vmovdqa X15y, X7y;
+
+	vpaddq .Lfour rRIP, X13y, X13y; /* Update counter */
+
+.align 16
+.Lround2_4:
+	QUARTERROUND(X0y, X1y, X2y,  X3y,  0x39, 0x4e, 0x93);
+	QUARTERROUND(X8y, X9y, X14y, X15y, 0x39, 0x4e, 0x93);
+	QUARTERROUND(X0y, X1y, X2y,  X3y,  0x93, 0x4e, 0x39);
+	QUARTERROUND(X8y, X9y, X14y, X15y, 0x93, 0x4e, 0x39);
+	subl $2, ROUND;
+	jnz .Lround2_4;
+
+	PLUS(X0y, X10y);
+	PLUS(X1y, X11y);
+	PLUS(X2y, X12y);
+	PLUS(X3y, X6y);
+
+	PLUS(X8y, X10y);
+	PLUS(X9y, X11y);
+	PLUS(X14y, X12y);
+	PLUS(X15y, X7y);
+
+	transpose_16byte_2x2(X0y, X1y, X6y);
+	transpose_16byte_2x2(X2y, X3y, X6y);
+	xor_src_dst_4x4(DST, SRC, 0 * 8, 4 * 8, X0y, X2y, X1y, X3y);
+	transpose_16byte_2x2(X8y, X9y, X6y);
+	transpose_16byte_2x2(X14y, X15y, X6y);
+	xor_src_dst_4x4(DST, SRC, 16 * 8, 4 * 8, X8y, X14y, X9y, X15y);
+	lea (4 * 64)(DST), DST;
+	lea (4 * 64)(SRC), SRC;
+
+	vzeroupper;
+
+.align 8
+.Lskip4:
+	cmpq $2, NBLKS;
+	jb .Lskip2;
+
+	/* Process two ChaCha20 blocks (XMM) */
+	movl $20, ROUND;
+	subq $2, NBLKS;
+
+	vmovdqa X10x, X0x;
+	vmovdqa X11x, X1x;
+	vmovdqa X12x, X2x;
+	vmovdqa X13x, X3x;
+
+	vmovdqa X10x, X8x;
+	vmovdqa X11x, X9x;
+	vmovdqa X12x, X14x;
+	vpaddq .Lone rRIP, X13x, X15x;
+	vmovdqa X15x, X7x;
+
+.align 16
+.Lround2_2:
+	QUARTERROUND(X0x, X1x, X2x,  X3x,  0x39, 0x4e, 0x93);
+	QUARTERROUND(X8x, X9x, X14x, X15x, 0x39, 0x4e, 0x93);
+	QUARTERROUND(X0x, X1x, X2x,  X3x,  0x93, 0x4e, 0x39);
+	QUARTERROUND(X8x, X9x, X14x, X15x, 0x93, 0x4e, 0x39);
+	subl $2, ROUND;
+	jnz .Lround2_2;
+
+	PLUS(X0x, X10x);
+	PLUS(X1x, X11x);
+	PLUS(X2x, X12x);
+	PLUS(X3x, X13x);
+
+	vpaddq .Ltwo rRIP, X13x, X13x; /* Update counter */
+
+	PLUS(X8x, X10x);
+	PLUS(X9x, X11x);
+	PLUS(X14x, X12x);
+	PLUS(X15x, X7x);
+
+	xor_src_dst_4x4(DST, SRC, 0 * 4, 4 * 4, X0x, X1x, X2x, X3x);
+	xor_src_dst_4x4(DST, SRC, 16 * 4, 4 * 4, X8x, X9x, X14x, X15x);
+	lea (2 * 64)(DST), DST;
+	lea (2 * 64)(SRC), SRC;
+
+.align 8
+.Lskip2:
+	cmpq $0, NBLKS;
+	je .Lskip1;
+	jmp .Lhandle_single_block;
+
+.align 8
+.Lfast_single_block_handling:
+	/* Load constants */
+	vmovdqa .Lcounter_0_1 rRIP, X4x;
+	vmovdqa .Lcounter_2_3 rRIP, X5x;
+
+	/* Load state */
+	vmovdqa (0 * 4)(INPUT), X10x;
+	vmovdqa (4 * 4)(INPUT), X11x;
+	vmovdqa (8 * 4)(INPUT), X12x;
+	vmovdqa (12 * 4)(INPUT), X13x;
+
+.Lhandle_single_block:
+	/* Process one ChaCha20 block (XMM) */
+	movl $20, ROUND;
+	subq $1, NBLKS;
+
+	vmovdqa X10x, X0x;
+	vmovdqa X11x, X1x;
+	vmovdqa X12x, X2x;
+	vmovdqa X13x, X3x;
+
+.align 16
+.Lround2_1:
+	QUARTERROUND(X0x, X1x, X2x, X3x, 0x39, 0x4e, 0x93);
+	QUARTERROUND(X0x, X1x, X2x, X3x, 0x93, 0x4e, 0x39);
+	subl $2, ROUND;
+	jnz .Lround2_1;
+
+	PLUS(X0x, X10x);
+	PLUS(X1x, X11x);
+	PLUS(X2x, X12x);
+	PLUS(X3x, X13x);
+
+	vpaddq .Lone rRIP, X13x, X13x; /* Update counter */
+
+	xor_src_dst_4x4(DST, SRC, 0 * 4, 4 * 4, X0x, X1x, X2x, X3x);
+	/*lea (1 * 64)(DST), DST;*/
+	/*lea (1 * 64)(SRC), SRC;*/
+
+.align 8
+.Lskip1:
+	/* Store counter */
+	vmovdqu X13x, (12 * 4)(INPUT);
+
+.align 8
+.Ldone:
 	vzeroall; /* clears ZMM0-ZMM15 */
 
-	/* eax zeroed by round loop. */
+	xorl %eax, %eax;
 	ret_spec_stop;
 	CFI_ENDPROC();
-ELF(.size _gcry_chacha20_amd64_avx512_blocks16,
-	  .-_gcry_chacha20_amd64_avx512_blocks16;)
+ELF(.size _gcry_chacha20_amd64_avx512_blocks,
+	  .-_gcry_chacha20_amd64_avx512_blocks;)
 
 #endif /*defined(HAVE_COMPATIBLE_GCC_AMD64_PLATFORM_AS)*/
 #endif /*__x86_64*/
