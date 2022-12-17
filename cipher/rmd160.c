@@ -30,6 +30,17 @@
 #include "bithelp.h"
 #include "bufhelp.h"
 
+
+/* USE_AVX512 indicates whether to compile with AVX512 code. */
+#undef USE_AVX512
+#if defined(__x86_64__) && defined(HAVE_GCC_INLINE_ASM_AVX512) && \
+    defined(HAVE_INTEL_SYNTAX_PLATFORM_AS) && \
+    (defined(HAVE_COMPATIBLE_GCC_AMD64_PLATFORM_AS) || \
+     defined(HAVE_COMPATIBLE_GCC_WIN64_PLATFORM_AS))
+# define USE_AVX512 1
+#endif
+
+
 /*********************************
  * RIPEMD-160 is not patented, see (as of 25.10.97)
  *   http://www.esat.kuleuven.ac.be/~bosselae/ripemd160.html
@@ -143,8 +154,38 @@
 typedef struct
 {
   gcry_md_block_ctx_t bctx;
-  u32  h0,h1,h2,h3,h4;
+  u32  h[5];
 } RMD160_CONTEXT;
+
+
+#ifdef USE_AVX512
+
+/* AMD64 assembly implementations use SystemV ABI, ABI conversion and additional
+ * stack to store XMM6-XMM15 needed on Win64. */
+#ifdef HAVE_COMPATIBLE_GCC_WIN64_PLATFORM_AS
+#  define ASM_FUNC_ABI __attribute__((sysv_abi))
+#  define ASM_EXTRA_STACK (10 * 16 + 4 * sizeof(void *))
+#else
+#  define ASM_FUNC_ABI
+#  define ASM_EXTRA_STACK 0
+#endif
+
+unsigned int _gcry_rmd160_transform_amd64_avx512(void *ctx,
+                                                 const void *data,
+                                                 size_t num_blks) ASM_FUNC_ABI;
+
+static unsigned int
+do_rmd160_transform_amd64_avx512(void *ctx, const unsigned char *data,
+                                 size_t nblks)
+{
+  RMD160_CONTEXT *hd = ctx;
+  unsigned int burn;
+  burn = _gcry_rmd160_transform_amd64_avx512 (hd->h, data, nblks);
+  burn += burn > 0 ? ASM_EXTRA_STACK : 0;
+  return burn;
+}
+
+#endif /* USE_AVX512 */
 
 
 static unsigned int
@@ -157,17 +198,22 @@ rmd160_init (void *context, unsigned int flags)
 
   (void)flags;
 
-  hd->h0 = 0x67452301;
-  hd->h1 = 0xEFCDAB89;
-  hd->h2 = 0x98BADCFE;
-  hd->h3 = 0x10325476;
-  hd->h4 = 0xC3D2E1F0;
+  hd->h[0] = 0x67452301;
+  hd->h[1] = 0xEFCDAB89;
+  hd->h[2] = 0x98BADCFE;
+  hd->h[3] = 0x10325476;
+  hd->h[4] = 0xC3D2E1F0;
 
   hd->bctx.nblocks = 0;
   hd->bctx.nblocks_high = 0;
   hd->bctx.count = 0;
   hd->bctx.blocksize_shift = _gcry_ctz(64);
   hd->bctx.bwrite = transform;
+
+#ifdef USE_AVX512
+  if (_gcry_get_hw_features () & HWF_INTEL_AVX512)
+    hd->bctx.bwrite = do_rmd160_transform_amd64_avx512;
+#endif
 }
 
 
@@ -206,11 +252,11 @@ transform_blk ( void *ctx, const unsigned char *data )
 				} while(0)
 
   /* left lane and right lanes interleaved */
-  al = ar = hd->h0;
-  bl = br = hd->h1;
-  cl = cr = hd->h2;
-  dl = dr = hd->h3;
-  el = er = hd->h4;
+  al = ar = hd->h[0];
+  bl = br = hd->h[1];
+  cl = cr = hd->h[2];
+  dl = dr = hd->h[3];
+  el = er = hd->h[4];
   R( al, bl, cl, dl, el, F0, K0,  0, 11 );
   R( ar, br, cr, dr, er, F4, KK0,	5,  8);
   R( el, al, bl, cl, dl, F0, K0,  1, 14 );
@@ -372,12 +418,12 @@ transform_blk ( void *ctx, const unsigned char *data )
   R( bl, cl, dl, el, al, F4, K4, 13,  6 );
   R( br, cr, dr, er, ar, F0, KK4, 11, 11);
 
-  dr += cl + hd->h1;
-  hd->h1 = hd->h2 + dl + er;
-  hd->h2 = hd->h3 + el + ar;
-  hd->h3 = hd->h4 + al + br;
-  hd->h4 = hd->h0 + bl + cr;
-  hd->h0 = dr;
+  dr += cl + hd->h[1];
+  hd->h[1] = hd->h[2] + dl + er;
+  hd->h[2] = hd->h[3] + el + ar;
+  hd->h[3] = hd->h[4] + al + br;
+  hd->h[4] = hd->h[0] + bl + cr;
+  hd->h[0] = dr;
 
   return /*burn_stack*/ 104+5*sizeof(void*);
 }
@@ -453,7 +499,7 @@ rmd160_final( void *context )
     }
 
   p = hd->bctx.buf;
-#define X(a) do { buf_put_le32(p, hd->h##a); p += 4; } while(0)
+#define X(a) do { buf_put_le32(p, hd->h[a]); p += 4; } while(0)
   X(0);
   X(1);
   X(2);
