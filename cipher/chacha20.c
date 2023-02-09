@@ -187,7 +187,7 @@ unsigned int _gcry_chacha20_p10le_8x(u32 *state, byte *dst,
 				     size_t len);
 #endif
 
-unsigned int _gcry_chacha20_ppc8_blocks4(u32 *state, byte *dst,
+unsigned int _gcry_chacha20_ppc8_blocks8_4(u32 *state, byte *dst,
 					 const byte *src,
 					 size_t nblks);
 
@@ -198,7 +198,7 @@ unsigned int _gcry_chacha20_ppc8_blocks1(u32 *state, byte *dst,
 #undef USE_PPC_VEC_POLY1305
 #if SIZEOF_UNSIGNED_LONG == 8
 #define USE_PPC_VEC_POLY1305 1
-unsigned int _gcry_chacha20_poly1305_ppc8_blocks4(
+unsigned int _gcry_chacha20_poly1305_ppc8_blocks8_4(
 		u32 *state, byte *dst, const byte *src, size_t nblks,
 		POLY1305_STATE *st, const byte *poly1305_src);
 #endif /* SIZEOF_UNSIGNED_LONG == 8 */
@@ -639,7 +639,7 @@ do_chacha20_encrypt_stream_tail (CHACHA20_context_t *ctx, byte *outbuf,
       else
 #endif
         {
-          nburn = _gcry_chacha20_ppc8_blocks4(ctx->input, outbuf, inbuf,
+          nburn = _gcry_chacha20_ppc8_blocks8_4(ctx->input, outbuf, inbuf,
                                               nblocks);
         }
       burn = nburn > burn ? nburn : burn;
@@ -842,9 +842,19 @@ _gcry_chacha20_poly1305_encrypt(gcry_cipher_hd_t c, byte *outbuf,
       /* Skip stitched chacha20-poly1305 for P10. */
       authptr = NULL;
     }
+  else if (ctx->use_ppc && length >= CHACHA20_BLOCK_SIZE * 8)
+    {
+      nburn = _gcry_chacha20_ppc8_blocks8_4(ctx->input, outbuf, inbuf, 8);
+      burn = nburn > burn ? nburn : burn;
+
+      authptr = outbuf;
+      length -= 8 * CHACHA20_BLOCK_SIZE;
+      outbuf += 8 * CHACHA20_BLOCK_SIZE;
+      inbuf  += 8 * CHACHA20_BLOCK_SIZE;
+    }
   else if (ctx->use_ppc && length >= CHACHA20_BLOCK_SIZE * 4)
     {
-      nburn = _gcry_chacha20_ppc8_blocks4(ctx->input, outbuf, inbuf, 4);
+      nburn = _gcry_chacha20_ppc8_blocks8_4(ctx->input, outbuf, inbuf, 4);
       burn = nburn > burn ? nburn : burn;
 
       authptr = outbuf;
@@ -986,7 +996,7 @@ _gcry_chacha20_poly1305_encrypt(gcry_cipher_hd_t c, byte *outbuf,
 	  size_t nblocks = length / CHACHA20_BLOCK_SIZE;
 	  nblocks -= nblocks % 4;
 
-	  nburn = _gcry_chacha20_poly1305_ppc8_blocks4(
+	  nburn = _gcry_chacha20_poly1305_ppc8_blocks8_4(
 		      ctx->input, outbuf, inbuf, nblocks,
 		      &c->u_mode.poly1305.ctx.state, authptr);
 	  burn = nburn > burn ? nburn : burn;
@@ -1212,7 +1222,7 @@ _gcry_chacha20_poly1305_decrypt(gcry_cipher_hd_t c, byte *outbuf,
       size_t nblocks = length / CHACHA20_BLOCK_SIZE;
       nblocks -= nblocks % 4;
 
-      nburn = _gcry_chacha20_poly1305_ppc8_blocks4(
+      nburn = _gcry_chacha20_poly1305_ppc8_blocks8_4(
 			ctx->input, outbuf, inbuf, nblocks,
 			&c->u_mode.poly1305.ctx.state, inbuf);
       burn = nburn > burn ? nburn : burn;

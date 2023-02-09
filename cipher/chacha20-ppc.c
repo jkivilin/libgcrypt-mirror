@@ -258,7 +258,7 @@ _gcry_chacha20_ppc8_blocks1(u32 *state, byte *dst, const byte *src,
 
 
 /**********************************************************************
-  4-way chacha20
+  4-way/8-way chacha20
  **********************************************************************/
 
 /* 4x4 32-bit integer matrix transpose */
@@ -283,12 +283,35 @@ _gcry_chacha20_ppc8_blocks1(u32 *state, byte *dst, const byte *src,
 	PLUS(c1,d1); PLUS(c2,d2); XOR(b1,c1); XOR(b2,c2);	\
 	    ROTATE(b1, rotate_7); ROTATE(b2, rotate_7);
 
+#define QUARTERROUND2_2(a1,b1,c1,d1,a2,b2,c2,d2,A1,B1,C1,D1,A2,B2,C2,D2,op) \
+	PLUS(a1,b1); PLUS(A1,B1); PLUS(a2,b2); PLUS(A2,B2);	\
+	XOR(d1,a1); XOR(D1,A1); XOR(d2,a2); XOR(D2,A2);		\
+	    ROTATE(d1, rotate_16); ROTATE(D1, rotate_16);	\
+	    ROTATE(d2, rotate_16); ROTATE(D2, rotate_16);	\
+	PLUS(c1,d1); PLUS(C1,D1); PLUS(c2,d2); PLUS(C2,D2);	\
+	XOR(b1,c1); XOR(B1,C1); XOR(b2,c2); XOR(B2,C2);		\
+	    ROTATE(b1, rotate_12); ROTATE(B1, rotate_12);	\
+	    ROTATE(b2, rotate_12); ROTATE(B2, rotate_12);	\
+	op;							\
+	PLUS(a1,b1); PLUS(A1,B1); PLUS(a2,b2); PLUS(A2,B2);	\
+	XOR(d1,a1); XOR(D1,A1); XOR(d2,a2); XOR(D2,A2);		\
+	    ROTATE(d1, rotate_8); ROTATE(D1, rotate_8);		\
+	    ROTATE(d2, rotate_8); ROTATE(D2, rotate_8);		\
+	PLUS(c1,d1); PLUS(C1,D1); PLUS(c2,d2); PLUS(C2,D2);	\
+	XOR(b1,c1); XOR(B1,C1); XOR(b2,c2); XOR(B2,C2);		\
+	    ROTATE(b1, rotate_7); ROTATE(B1, rotate_7);		\
+	    ROTATE(b2, rotate_7); ROTATE(B2, rotate_7);
+
+#define $(...) __VA_ARGS__
+
 unsigned int ASM_FUNC_ATTR
-_gcry_chacha20_ppc8_blocks4(u32 *state, byte *dst, const byte *src,
-			    size_t nblks)
+_gcry_chacha20_ppc8_blocks8_4(u32 *state, byte *dst, const byte *src,
+			      size_t nblks)
 {
   vector4x_u32 counters_0123 = { 0, 1, 2, 3 };
+  vector4x_u32 counters_4567 = { 4, 5, 6, 7 };
   vector4x_u32 counter_4 = { 4, 0, 0, 0 };
+  vector4x_u32 counter_8 = { 8, 0, 0, 0 };
   vector4x_u32 rotate_16 = { 16, 16, 16, 16 };
   vector4x_u32 rotate_12 = { 12, 12, 12, 12 };
   vector4x_u32 rotate_8 = { 8, 8, 8, 8 };
@@ -296,12 +319,17 @@ _gcry_chacha20_ppc8_blocks4(u32 *state, byte *dst, const byte *src,
   vector4x_u32 state0, state1, state2, state3;
   vector4x_u32 v0, v1, v2, v3, v4, v5, v6, v7;
   vector4x_u32 v8, v9, v10, v11, v12, v13, v14, v15;
-  vector4x_u32 tmp;
+  vector4x_u32 w0, w1, w2, w3, w4, w5, w6, w7;
+  vector4x_u32 w8, w9, w10, w11, w12, w13, w14, w15;
+  vector4x_u32 tmp, tmp0, tmp1;
+  const byte *srcw;
+  byte *dstw;
   int i;
 
   /* force preload of constants to vector registers */
   __asm__ ("": "+v" (counters_0123) :: "memory");
-  __asm__ ("": "+v" (counter_4) :: "memory");
+  __asm__ ("": "+v" (counters_4567) :: "memory");
+  __asm__ ("": "+v" (counter_8) :: "memory");
   __asm__ ("": "+v" (rotate_16) :: "memory");
   __asm__ ("": "+v" (rotate_12) :: "memory");
   __asm__ ("": "+v" (rotate_8) :: "memory");
@@ -312,7 +340,189 @@ _gcry_chacha20_ppc8_blocks4(u32 *state, byte *dst, const byte *src,
   state2 = vec_vsx_ld(2 * 16, state);
   state3 = vec_vsx_ld(3 * 16, state);
 
-  do
+  /* 8-way handling */
+  while (nblks >= 8)
+    {
+      w0 = v0 = vec_splat(state0, 0);
+      w1 = v1 = vec_splat(state0, 1);
+      w2 = v2 = vec_splat(state0, 2);
+      w3 = v3 = vec_splat(state0, 3);
+      w4 = v4 = vec_splat(state1, 0);
+      w5 = v5 = vec_splat(state1, 1);
+      w6 = v6 = vec_splat(state1, 2);
+      w7 = v7 = vec_splat(state1, 3);
+      w8 = v8 = vec_splat(state2, 0);
+      w9 = v9 = vec_splat(state2, 1);
+      w10 = v10 = vec_splat(state2, 2);
+      w11 = v11 = vec_splat(state2, 3);
+      w12 = v12 = vec_splat(state3, 0);
+      w13 = v13 = vec_splat(state3, 1);
+      w14 = v14 = vec_splat(state3, 2);
+      w15 = v15 = vec_splat(state3, 3);
+
+      v12 += counters_0123;
+      v13 -= vec_cmplt(v12, counters_0123);
+      w12 += counters_4567;
+      w13 -= vec_cmplt(w12, counters_4567);
+
+      for (i = 20; i > 0; i -= 2)
+	{
+	  QUARTERROUND2_2(v0, v4,  v8, v12,   v1, v5,  v9, v13,
+			  w0, w4,  w8, w12,   w1, w5,  w9, w13, $())
+	  QUARTERROUND2_2(v2, v6, v10, v14,   v3, v7, v11, v15,
+			  w2, w6, w10, w14,   w3, w7, w11, w15, $())
+	  QUARTERROUND2_2(v0, v5, v10, v15,   v1, v6, v11, v12,
+			  w0, w5, w10, w15,   w1, w6, w11, w12, $())
+	  QUARTERROUND2_2(v2, v7,  v8, v13,   v3, v4,  v9, v14,
+			  w2, w7,  w8, w13,   w3, w4,  w9, w14, $())
+	}
+
+      tmp = vec_splat(state0, 0);
+      v0 += tmp;
+      w0 += tmp;
+      tmp = vec_splat(state0, 1);
+      v1 += tmp;
+      w1 += tmp;
+      tmp = vec_splat(state0, 2);
+      v2 += tmp;
+      w2 += tmp;
+      tmp = vec_splat(state0, 3);
+      v3 += tmp;
+      w3 += tmp;
+      tmp = vec_splat(state1, 0);
+      v4 += tmp;
+      w4 += tmp;
+      tmp = vec_splat(state1, 1);
+      v5 += tmp;
+      w5 += tmp;
+      tmp = vec_splat(state1, 2);
+      v6 += tmp;
+      w6 += tmp;
+      tmp = vec_splat(state1, 3);
+      v7 += tmp;
+      w7 += tmp;
+      tmp = vec_splat(state2, 0);
+      v8 += tmp;
+      w8 += tmp;
+      tmp = vec_splat(state2, 1);
+      v9 += tmp;
+      w9 += tmp;
+      tmp = vec_splat(state2, 2);
+      v10 += tmp;
+      w10 += tmp;
+      tmp = vec_splat(state2, 3);
+      v11 += tmp;
+      w11 += tmp;
+      tmp0 = vec_splat(state3, 0);
+      tmp1 = vec_splat(state3, 1);
+      tmp = tmp0 + counters_0123;
+      v12 += tmp;
+      v13 += tmp1 - vec_cmplt(tmp, counters_0123);
+      tmp = tmp0 + counters_4567;
+      w12 += tmp;
+      w13 += tmp1 - vec_cmplt(tmp, counters_4567);
+      tmp = vec_splat(state3, 2);
+      v14 += tmp;
+      w14 += tmp;
+      tmp = vec_splat(state3, 3);
+      v15 += tmp;
+      w15 += tmp;
+      ADD_U64(state3, counter_8); /* update counter */
+
+      transpose_4x4(v0, v1, v2, v3);
+      transpose_4x4(w0, w1, w2, w3);
+      transpose_4x4(v4, v5, v6, v7);
+      transpose_4x4(w4, w5, w6, w7);
+      transpose_4x4(v8, v9, v10, v11);
+      transpose_4x4(w8, w9, w10, w11);
+      transpose_4x4(v12, v13, v14, v15);
+      transpose_4x4(w12, w13, w14, w15);
+
+      srcw = src + 64 * 4;
+      dstw = dst + 64 * 4;
+
+      v0 ^= vec_load_le((64 * 0 + 16 * 0), src);
+      v1 ^= vec_load_le((64 * 1 + 16 * 0), src);
+      v2 ^= vec_load_le((64 * 2 + 16 * 0), src);
+      v3 ^= vec_load_le((64 * 3 + 16 * 0), src);
+      w0 ^= vec_load_le((64 * 0 + 16 * 0), srcw);
+      w1 ^= vec_load_le((64 * 1 + 16 * 0), srcw);
+      w2 ^= vec_load_le((64 * 2 + 16 * 0), srcw);
+      w3 ^= vec_load_le((64 * 3 + 16 * 0), srcw);
+
+      v4 ^= vec_load_le((64 * 0 + 16 * 1), src);
+      v5 ^= vec_load_le((64 * 1 + 16 * 1), src);
+      v6 ^= vec_load_le((64 * 2 + 16 * 1), src);
+      v7 ^= vec_load_le((64 * 3 + 16 * 1), src);
+      w4 ^= vec_load_le((64 * 0 + 16 * 1), srcw);
+      w5 ^= vec_load_le((64 * 1 + 16 * 1), srcw);
+      w6 ^= vec_load_le((64 * 2 + 16 * 1), srcw);
+      w7 ^= vec_load_le((64 * 3 + 16 * 1), srcw);
+
+      v8 ^= vec_load_le((64 * 0 + 16 * 2), src);
+      v9 ^= vec_load_le((64 * 1 + 16 * 2), src);
+      v10 ^= vec_load_le((64 * 2 + 16 * 2), src);
+      v11 ^= vec_load_le((64 * 3 + 16 * 2), src);
+      w8 ^= vec_load_le((64 * 0 + 16 * 2), srcw);
+      w9 ^= vec_load_le((64 * 1 + 16 * 2), srcw);
+      w10 ^= vec_load_le((64 * 2 + 16 * 2), srcw);
+      w11 ^= vec_load_le((64 * 3 + 16 * 2), srcw);
+
+      v12 ^= vec_load_le((64 * 0 + 16 * 3), src);
+      v13 ^= vec_load_le((64 * 1 + 16 * 3), src);
+      v14 ^= vec_load_le((64 * 2 + 16 * 3), src);
+      v15 ^= vec_load_le((64 * 3 + 16 * 3), src);
+      w12 ^= vec_load_le((64 * 0 + 16 * 3), srcw);
+      w13 ^= vec_load_le((64 * 1 + 16 * 3), srcw);
+      w14 ^= vec_load_le((64 * 2 + 16 * 3), srcw);
+      w15 ^= vec_load_le((64 * 3 + 16 * 3), srcw);
+
+      vec_store_le(v0, (64 * 0 + 16 * 0), dst);
+      vec_store_le(v1, (64 * 1 + 16 * 0), dst);
+      vec_store_le(v2, (64 * 2 + 16 * 0), dst);
+      vec_store_le(v3, (64 * 3 + 16 * 0), dst);
+      vec_store_le(w0, (64 * 0 + 16 * 0), dstw);
+      vec_store_le(w1, (64 * 1 + 16 * 0), dstw);
+      vec_store_le(w2, (64 * 2 + 16 * 0), dstw);
+      vec_store_le(w3, (64 * 3 + 16 * 0), dstw);
+
+      vec_store_le(v4, (64 * 0 + 16 * 1), dst);
+      vec_store_le(v5, (64 * 1 + 16 * 1), dst);
+      vec_store_le(v6, (64 * 2 + 16 * 1), dst);
+      vec_store_le(v7, (64 * 3 + 16 * 1), dst);
+      vec_store_le(w4, (64 * 0 + 16 * 1), dstw);
+      vec_store_le(w5, (64 * 1 + 16 * 1), dstw);
+      vec_store_le(w6, (64 * 2 + 16 * 1), dstw);
+      vec_store_le(w7, (64 * 3 + 16 * 1), dstw);
+
+      vec_store_le(v8, (64 * 0 + 16 * 2), dst);
+      vec_store_le(v9, (64 * 1 + 16 * 2), dst);
+      vec_store_le(v10, (64 * 2 + 16 * 2), dst);
+      vec_store_le(v11, (64 * 3 + 16 * 2), dst);
+      vec_store_le(w8, (64 * 0 + 16 * 2), dstw);
+      vec_store_le(w9, (64 * 1 + 16 * 2), dstw);
+      vec_store_le(w10, (64 * 2 + 16 * 2), dstw);
+      vec_store_le(w11, (64 * 3 + 16 * 2), dstw);
+
+      vec_store_le(v12, (64 * 0 + 16 * 3), dst);
+      vec_store_le(v13, (64 * 1 + 16 * 3), dst);
+      vec_store_le(v14, (64 * 2 + 16 * 3), dst);
+      vec_store_le(v15, (64 * 3 + 16 * 3), dst);
+      vec_store_le(w12, (64 * 0 + 16 * 3), dstw);
+      vec_store_le(w13, (64 * 1 + 16 * 3), dstw);
+      vec_store_le(w14, (64 * 2 + 16 * 3), dstw);
+      vec_store_le(w15, (64 * 3 + 16 * 3), dstw);
+
+      src += 8 * 64;
+      dst += 8 * 64;
+
+      nblks -= 8;
+    }
+
+  __asm__ ("": "+v" (counter_4) :: "memory");
+
+  /* 4-way tail handling */
+  if (nblks >= 4)
     {
       v0 = vec_splat(state0, 0);
       v1 = vec_splat(state0, 1);
@@ -412,7 +622,6 @@ _gcry_chacha20_ppc8_blocks4(u32 *state, byte *dst, const byte *src,
 
       nblks -= 4;
     }
-  while (nblks);
 
   vec_vsx_st(state3, 3 * 16, state); /* store counter */
 
@@ -423,7 +632,7 @@ _gcry_chacha20_ppc8_blocks4(u32 *state, byte *dst, const byte *src,
 #if SIZEOF_UNSIGNED_LONG == 8
 
 /**********************************************************************
-  4-way stitched chacha20-poly1305
+  4-way/8-way stitched chacha20-poly1305
  **********************************************************************/
 
 #define ADD_1305_64(A2, A1, A0, B2, B1, B0) \
@@ -471,12 +680,14 @@ _gcry_chacha20_ppc8_blocks4(u32 *state, byte *dst, const byte *src,
   } while (0)
 
 unsigned int ASM_FUNC_ATTR
-_gcry_chacha20_poly1305_ppc8_blocks4(u32 *state, byte *dst, const byte *src,
-				     size_t nblks, POLY1305_STATE *st,
-				     const byte *poly1305_src)
+_gcry_chacha20_poly1305_ppc8_blocks8_4(u32 *state, byte *dst, const byte *src,
+				       size_t nblks, POLY1305_STATE *st,
+				       const byte *poly1305_src)
 {
   vector4x_u32 counters_0123 = { 0, 1, 2, 3 };
+  vector4x_u32 counters_4567 = { 4, 5, 6, 7 };
   vector4x_u32 counter_4 = { 4, 0, 0, 0 };
+  vector4x_u32 counter_8 = { 8, 0, 0, 0 };
   vector4x_u32 rotate_16 = { 16, 16, 16, 16 };
   vector4x_u32 rotate_12 = { 12, 12, 12, 12 };
   vector4x_u32 rotate_8 = { 8, 8, 8, 8 };
@@ -484,13 +695,17 @@ _gcry_chacha20_poly1305_ppc8_blocks4(u32 *state, byte *dst, const byte *src,
   vector4x_u32 state0, state1, state2, state3;
   vector4x_u32 v0, v1, v2, v3, v4, v5, v6, v7;
   vector4x_u32 v8, v9, v10, v11, v12, v13, v14, v15;
-  vector4x_u32 tmp;
+  vector4x_u32 w0, w1, w2, w3, w4, w5, w6, w7;
+  vector4x_u32 w8, w9, w10, w11, w12, w13, w14, w15;
+  vector4x_u32 tmp, tmp0, tmp1;
   u64 r0, r1, r1_mult5;
   u64 h0, h1, h2;
   u64 m0, m1, m2;
   u64 x0_lo, x0_hi, x1_lo, x1_hi;
   u64 t0_lo, t0_hi, t1_lo, t1_hi;
   unsigned int i, o;
+  const byte *srcw;
+  byte *dstw;
 
   /* load poly1305 state */
   m2 = 1;
@@ -503,7 +718,8 @@ _gcry_chacha20_poly1305_ppc8_blocks4(u32 *state, byte *dst, const byte *src,
 
   /* force preload of constants to vector registers */
   __asm__ ("": "+v" (counters_0123) :: "memory");
-  __asm__ ("": "+v" (counter_4) :: "memory");
+  __asm__ ("": "+v" (counters_4567) :: "memory");
+  __asm__ ("": "+v" (counter_8) :: "memory");
   __asm__ ("": "+v" (rotate_16) :: "memory");
   __asm__ ("": "+v" (rotate_12) :: "memory");
   __asm__ ("": "+v" (rotate_8) :: "memory");
@@ -514,7 +730,204 @@ _gcry_chacha20_poly1305_ppc8_blocks4(u32 *state, byte *dst, const byte *src,
   state2 = vec_vsx_ld(2 * 16, state);
   state3 = vec_vsx_ld(3 * 16, state);
 
-  do
+  /* 8-way handling */
+  while (nblks >= 8)
+    {
+      w0 = v0 = vec_splat(state0, 0);
+      w1 = v1 = vec_splat(state0, 1);
+      w2 = v2 = vec_splat(state0, 2);
+      w3 = v3 = vec_splat(state0, 3);
+      w4 = v4 = vec_splat(state1, 0);
+      w5 = v5 = vec_splat(state1, 1);
+      w6 = v6 = vec_splat(state1, 2);
+      w7 = v7 = vec_splat(state1, 3);
+      w8 = v8 = vec_splat(state2, 0);
+      w9 = v9 = vec_splat(state2, 1);
+      w10 = v10 = vec_splat(state2, 2);
+      w11 = v11 = vec_splat(state2, 3);
+      w12 = v12 = vec_splat(state3, 0);
+      w13 = v13 = vec_splat(state3, 1);
+      w14 = v14 = vec_splat(state3, 2);
+      w15 = v15 = vec_splat(state3, 3);
+
+      v12 += counters_0123;
+      v13 -= vec_cmplt(v12, counters_0123);
+      w12 += counters_4567;
+      w13 -= vec_cmplt(w12, counters_4567);
+
+      for (i = 20; i > 0; i -= 2)
+	{
+	  POLY1305_BLOCK_PART1(0 * 16);
+	  QUARTERROUND2_2(v0, v4,  v8, v12,   v1, v5,  v9, v13,
+			  w0, w4,  w8, w12,   w1, w5,  w9, w13,
+			  $())
+	  POLY1305_BLOCK_PART2();
+	  QUARTERROUND2_2(v2, v6, v10, v14,   v3, v7, v11, v15,
+			  w2, w6, w10, w14,   w3, w7, w11, w15,
+			  $(POLY1305_BLOCK_PART1(1 * 16);))
+	  POLY1305_BLOCK_PART2();
+	  QUARTERROUND2_2(v0, v5, v10, v15,   v1, v6, v11, v12,
+			  w0, w5, w10, w15,   w1, w6, w11, w12,
+			  $(POLY1305_BLOCK_PART1(2 * 16);
+			    poly1305_src += 3 * 16;))
+	  QUARTERROUND2_2(v2, v7,  v8, v13,   v3, v4,  v9, v14,
+			  w2, w7,  w8, w13,   w3, w4,  w9, w14,
+			  $(POLY1305_BLOCK_PART2();))
+	}
+
+      POLY1305_BLOCK_PART1(0 * 16);
+      tmp = vec_splat(state0, 0);
+      v0 += tmp;
+      w0 += tmp;
+      tmp = vec_splat(state0, 1);
+      v1 += tmp;
+      w1 += tmp;
+      tmp = vec_splat(state0, 2);
+      v2 += tmp;
+      w2 += tmp;
+      tmp = vec_splat(state0, 3);
+      v3 += tmp;
+      w3 += tmp;
+      tmp = vec_splat(state1, 0);
+      v4 += tmp;
+      w4 += tmp;
+      tmp = vec_splat(state1, 1);
+      v5 += tmp;
+      w5 += tmp;
+      tmp = vec_splat(state1, 2);
+      v6 += tmp;
+      w6 += tmp;
+      tmp = vec_splat(state1, 3);
+      v7 += tmp;
+      w7 += tmp;
+      tmp = vec_splat(state2, 0);
+      v8 += tmp;
+      w8 += tmp;
+      tmp = vec_splat(state2, 1);
+      v9 += tmp;
+      w9 += tmp;
+      tmp = vec_splat(state2, 2);
+      v10 += tmp;
+      w10 += tmp;
+      tmp = vec_splat(state2, 3);
+      v11 += tmp;
+      w11 += tmp;
+      tmp0 = vec_splat(state3, 0);
+      tmp1 = vec_splat(state3, 1);
+      tmp = tmp0 + counters_0123;
+      v12 += tmp;
+      v13 += tmp1 - vec_cmplt(tmp, counters_0123);
+      tmp = tmp0 + counters_4567;
+      w12 += tmp;
+      w13 += tmp1 - vec_cmplt(tmp, counters_4567);
+      tmp = vec_splat(state3, 2);
+      v14 += tmp;
+      w14 += tmp;
+      tmp = vec_splat(state3, 3);
+      v15 += tmp;
+      w15 += tmp;
+      ADD_U64(state3, counter_8); /* update counter */
+      POLY1305_BLOCK_PART2();
+
+      transpose_4x4(v0, v1, v2, v3);
+      transpose_4x4(w0, w1, w2, w3);
+      transpose_4x4(v4, v5, v6, v7);
+      transpose_4x4(w4, w5, w6, w7);
+      transpose_4x4(v8, v9, v10, v11);
+      transpose_4x4(w8, w9, w10, w11);
+      transpose_4x4(v12, v13, v14, v15);
+      transpose_4x4(w12, w13, w14, w15);
+
+      POLY1305_BLOCK_PART1(1 * 16);
+      poly1305_src += 2 * 16;
+
+      srcw = src + 64 * 4;
+      dstw = dst + 64 * 4;
+
+      v0 ^= vec_load_le((64 * 0 + 16 * 0), src);
+      v1 ^= vec_load_le((64 * 1 + 16 * 0), src);
+      v2 ^= vec_load_le((64 * 2 + 16 * 0), src);
+      v3 ^= vec_load_le((64 * 3 + 16 * 0), src);
+      w0 ^= vec_load_le((64 * 0 + 16 * 0), srcw);
+      w1 ^= vec_load_le((64 * 1 + 16 * 0), srcw);
+      w2 ^= vec_load_le((64 * 2 + 16 * 0), srcw);
+      w3 ^= vec_load_le((64 * 3 + 16 * 0), srcw);
+
+      v4 ^= vec_load_le((64 * 0 + 16 * 1), src);
+      v5 ^= vec_load_le((64 * 1 + 16 * 1), src);
+      v6 ^= vec_load_le((64 * 2 + 16 * 1), src);
+      v7 ^= vec_load_le((64 * 3 + 16 * 1), src);
+      w4 ^= vec_load_le((64 * 0 + 16 * 1), srcw);
+      w5 ^= vec_load_le((64 * 1 + 16 * 1), srcw);
+      w6 ^= vec_load_le((64 * 2 + 16 * 1), srcw);
+      w7 ^= vec_load_le((64 * 3 + 16 * 1), srcw);
+
+      v8 ^= vec_load_le((64 * 0 + 16 * 2), src);
+      v9 ^= vec_load_le((64 * 1 + 16 * 2), src);
+      v10 ^= vec_load_le((64 * 2 + 16 * 2), src);
+      v11 ^= vec_load_le((64 * 3 + 16 * 2), src);
+      w8 ^= vec_load_le((64 * 0 + 16 * 2), srcw);
+      w9 ^= vec_load_le((64 * 1 + 16 * 2), srcw);
+      w10 ^= vec_load_le((64 * 2 + 16 * 2), srcw);
+      w11 ^= vec_load_le((64 * 3 + 16 * 2), srcw);
+
+      v12 ^= vec_load_le((64 * 0 + 16 * 3), src);
+      v13 ^= vec_load_le((64 * 1 + 16 * 3), src);
+      v14 ^= vec_load_le((64 * 2 + 16 * 3), src);
+      v15 ^= vec_load_le((64 * 3 + 16 * 3), src);
+      w12 ^= vec_load_le((64 * 0 + 16 * 3), srcw);
+      w13 ^= vec_load_le((64 * 1 + 16 * 3), srcw);
+      w14 ^= vec_load_le((64 * 2 + 16 * 3), srcw);
+      w15 ^= vec_load_le((64 * 3 + 16 * 3), srcw);
+
+      POLY1305_BLOCK_PART2();
+
+      vec_store_le(v0, (64 * 0 + 16 * 0), dst);
+      vec_store_le(v1, (64 * 1 + 16 * 0), dst);
+      vec_store_le(v2, (64 * 2 + 16 * 0), dst);
+      vec_store_le(v3, (64 * 3 + 16 * 0), dst);
+      vec_store_le(w0, (64 * 0 + 16 * 0), dstw);
+      vec_store_le(w1, (64 * 1 + 16 * 0), dstw);
+      vec_store_le(w2, (64 * 2 + 16 * 0), dstw);
+      vec_store_le(w3, (64 * 3 + 16 * 0), dstw);
+
+      vec_store_le(v4, (64 * 0 + 16 * 1), dst);
+      vec_store_le(v5, (64 * 1 + 16 * 1), dst);
+      vec_store_le(v6, (64 * 2 + 16 * 1), dst);
+      vec_store_le(v7, (64 * 3 + 16 * 1), dst);
+      vec_store_le(w4, (64 * 0 + 16 * 1), dstw);
+      vec_store_le(w5, (64 * 1 + 16 * 1), dstw);
+      vec_store_le(w6, (64 * 2 + 16 * 1), dstw);
+      vec_store_le(w7, (64 * 3 + 16 * 1), dstw);
+
+      vec_store_le(v8, (64 * 0 + 16 * 2), dst);
+      vec_store_le(v9, (64 * 1 + 16 * 2), dst);
+      vec_store_le(v10, (64 * 2 + 16 * 2), dst);
+      vec_store_le(v11, (64 * 3 + 16 * 2), dst);
+      vec_store_le(w8, (64 * 0 + 16 * 2), dstw);
+      vec_store_le(w9, (64 * 1 + 16 * 2), dstw);
+      vec_store_le(w10, (64 * 2 + 16 * 2), dstw);
+      vec_store_le(w11, (64 * 3 + 16 * 2), dstw);
+
+      vec_store_le(v12, (64 * 0 + 16 * 3), dst);
+      vec_store_le(v13, (64 * 1 + 16 * 3), dst);
+      vec_store_le(v14, (64 * 2 + 16 * 3), dst);
+      vec_store_le(v15, (64 * 3 + 16 * 3), dst);
+      vec_store_le(w12, (64 * 0 + 16 * 3), dstw);
+      vec_store_le(w13, (64 * 1 + 16 * 3), dstw);
+      vec_store_le(w14, (64 * 2 + 16 * 3), dstw);
+      vec_store_le(w15, (64 * 3 + 16 * 3), dstw);
+
+      src += 8 * 64;
+      dst += 8 * 64;
+
+      nblks -= 8;
+    }
+
+  __asm__ ("": "+v" (counter_4) :: "memory");
+
+  /* 4-way tail handling */
+  if (nblks >= 4)
     {
       v0 = vec_splat(state0, 0);
       v1 = vec_splat(state0, 1);
