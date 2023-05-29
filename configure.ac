@@ -3045,6 +3045,11 @@ if test "$found" = "1" ; then
             # Build with the AVX2 implementation
             GCRYPT_ASM_CIPHERS="$GCRYPT_ASM_CIPHERS twofish-avx2-amd64.lo"
          fi
+
+         if test x"$avx512support" = xyes ; then
+            # Build with the AVX512 implementation
+            GCRYPT_ASM_CIPHERS="$GCRYPT_ASM_CIPHERS twofish-avx512-amd64.lo"
+         fi
       ;;
       arm*-*-*)
          # Build with the assembly implementation

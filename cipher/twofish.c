@@ -81,6 +81,15 @@
 # endif
 #endif
 
+/* USE_AVX512 inidicates whether to compile with AMD64 AVX512 code. */
+#undef USE_AVX512
+#if defined(__x86_64__) && (defined(HAVE_COMPATIBLE_GCC_AMD64_PLATFORM_AS) || \
+     defined(HAVE_COMPATIBLE_GCC_WIN64_PLATFORM_AS))
+# if defined(ENABLE_AVX512_SUPPORT)
+#  define USE_AVX512 1
+# endif
+#endif
+
 
 /* Prototype for the self-test function. */
 static const char *selftest(void);
@@ -118,13 +127,16 @@ typedef struct {
 #ifdef USE_AVX2
   int use_avx2;
 #endif
+#ifdef USE_AVX512
+  int use_avx512;
+#endif
 } TWOFISH_context;
 
 
 /* Assembly implementations use SystemV ABI, ABI conversion and additional
  * stack to store XMM6-XMM15 needed on Win64. */
 #undef ASM_FUNC_ABI
-#if defined(USE_AVX2)
+#if defined(USE_AVX2) || defined(USE_AVX512)
 # ifdef HAVE_COMPATIBLE_GCC_WIN64_PLATFORM_AS
 #  define ASM_FUNC_ABI __attribute__((sysv_abi))
 # else
@@ -774,6 +786,14 @@ twofish_setkey (void *context, const byte *key, unsigned int keylen,
     }
 #endif
 
+#ifdef USE_AVX512
+  ctx->use_avx512 = 0;
+  if ((hwfeatures & HWF_INTEL_AVX512) && (hwfeatures & HWF_INTEL_FAST_VPGATHER))
+    {
+      ctx->use_avx512 = 1;
+    }
+#endif
+
   /* Setup bulk encryption routines.  */
   memset (bulk_ops, 0, sizeof(*bulk_ops));
   bulk_ops->cbc_dec = _gcry_twofish_cbc_dec;
@@ -832,6 +852,16 @@ extern void _gcry_twofish_avx2_ocb_auth(const TWOFISH_context *ctx,
 					unsigned char *offset,
 					unsigned char *checksum,
 					const u64 Ls[16]) ASM_FUNC_ABI;
+#endif
+
+
+#ifdef USE_AVX512
+/* Assembler implementations of Twofish using AVX512.  Process 32 block in
+   parallel.
+ */
+extern void _gcry_twofish_avx512_blk32 (const TWOFISH_context *c, byte *out,
+					const byte *in,
+					int encrypt) ASM_FUNC_ABI;
 #endif
 
 
@@ -1541,17 +1571,29 @@ _gcry_twofish_ocb_auth (gcry_cipher_hd_t c, const void *abuf_arg,
 
 
 static unsigned int
-twofish_crypt_blk1_16(void *context, byte *out, const byte *in,
+twofish_crypt_blk1_32(void *context, byte *out, const byte *in,
 		      size_t num_blks, int encrypt)
 {
   TWOFISH_context *ctx = context;
   unsigned int burn, burn_stack_depth = 0;
 
+#ifdef USE_AVX512
+  while (num_blks == 32 && ctx->use_avx512)
+    {
+      _gcry_twofish_avx512_blk32 (ctx, out, in, encrypt);
+      return 0;
+    }
+#endif
+
 #ifdef USE_AVX2
-  if (num_blks == 16 && ctx->use_avx2)
+  while (num_blks >= 16 && ctx->use_avx2)
     {
       _gcry_twofish_avx2_blk16 (ctx, out, in, encrypt);
-      return 0;
+      out += 16 * TWOFISH_BLOCKSIZE;
+      in += 16 * TWOFISH_BLOCKSIZE;
+      num_blks -= 16;
+      if (num_blks == 0)
+	return 0;
     }
 #endif
 
@@ -1584,17 +1626,17 @@ twofish_crypt_blk1_16(void *context, byte *out, const byte *in,
 }
 
 static unsigned int
-twofish_encrypt_blk1_16(void *ctx, byte *out, const byte *in,
+twofish_encrypt_blk1_32(void *ctx, byte *out, const byte *in,
 			size_t num_blks)
 {
-  return twofish_crypt_blk1_16 (ctx, out, in, num_blks, 1);
+  return twofish_crypt_blk1_32 (ctx, out, in, num_blks, 1);
 }
 
 static unsigned int
-twofish_decrypt_blk1_16(void *ctx, byte *out, const byte *in,
+twofish_decrypt_blk1_32(void *ctx, byte *out, const byte *in,
 			size_t num_blks)
 {
-  return twofish_crypt_blk1_16 (ctx, out, in, num_blks, 0);
+  return twofish_crypt_blk1_32 (ctx, out, in, num_blks, 0);
 }
 
 
@@ -1611,7 +1653,7 @@ _gcry_twofish_xts_crypt (void *context, unsigned char *tweak, void *outbuf_arg,
   /* Process remaining blocks. */
   if (nblocks)
     {
-      unsigned char tmpbuf[16 * 16];
+      unsigned char tmpbuf[32 * 16];
       unsigned int tmp_used = 16;
       size_t tmpbufsize = 15 * 16;
       size_t nburn;
@@ -1620,9 +1662,13 @@ _gcry_twofish_xts_crypt (void *context, unsigned char *tweak, void *outbuf_arg,
       if (ctx->use_avx2)
 	tmpbufsize = 16 * 16;
 #endif
+#ifdef USE_AVX512
+      if (ctx->use_avx512)
+	tmpbufsize = 32 * 16;
+#endif
 
-      nburn = bulk_xts_crypt_128(ctx, encrypt ? twofish_encrypt_blk1_16
-                                              : twofish_decrypt_blk1_16,
+      nburn = bulk_xts_crypt_128(ctx, encrypt ? twofish_encrypt_blk1_32
+                                              : twofish_decrypt_blk1_32,
                                  outbuf, inbuf, nblocks,
                                  tweak, tmpbuf, tmpbufsize / 16,
                                  &tmp_used);
@@ -1656,9 +1702,13 @@ _gcry_twofish_ecb_crypt (void *context, void *outbuf_arg, const void *inbuf_arg,
       if (ctx->use_avx2)
 	fn_maxblocks = 16;
 #endif
+#ifdef USE_AVX512
+      if (ctx->use_avx512)
+	fn_maxblocks = 32;
+#endif
 
-      nburn = bulk_ecb_crypt_128(ctx, encrypt ? twofish_encrypt_blk1_16
-                                              : twofish_decrypt_blk1_16,
+      nburn = bulk_ecb_crypt_128(ctx, encrypt ? twofish_encrypt_blk1_32
+                                              : twofish_decrypt_blk1_32,
                                  outbuf, inbuf, nblocks, fn_maxblocks);
       burn_stack_depth = nburn > burn_stack_depth ? nburn : burn_stack_depth;
     }
