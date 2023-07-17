@@ -136,7 +136,7 @@ EXTRA_libcipher_la_SOURCES = \
 	sha512.c sha512-ssse3-amd64.S sha512-avx-amd64.S \
 	sha512-avx2-bmi2-amd64.S sha512-avx512-amd64.S \
 	sha512-armv7-neon.S sha512-armv8-aarch64-ce.S sha512-arm.S \
-	sha512-ppc.c sha512-ssse3-i386.c \
+	sha512-ppc.c sha512-ssse3-i386.c sha512-avx512-i386.c \
 	sm3.c sm3-avx-bmi2-amd64.S sm3-aarch64.S sm3-armv8-aarch64-ce.S \
 	keccak.c keccak_permute_32.h keccak_permute_64.h \
 	keccak-armv7-neon.S keccak-amd64-avx512.S \
@@ -320,13 +320,19 @@ sm4-ppc.lo: $(srcdir)/sm4-ppc.c Makefile
 
 
 if ENABLE_X86_AVX512_INTRINSICS_EXTRA_CFLAGS
-avx512f_cflags = -mavx512f
+avx512fvl_cflags = -mavx512f -mavx512vl
 else
-avx512f_cflags =
+avx512fvl_cflags =
 endif
 
 serpent-avx512-x86.o: $(srcdir)/serpent-avx512-x86.c Makefile
-	`echo $(COMPILE) $(avx512f_cflags) -c $< | $(instrumentation_munging) `
+	`echo $(COMPILE) $(avx512fvl_cflags) -c $< | $(instrumentation_munging) `
 
 serpent-avx512-x86.lo: $(srcdir)/serpent-avx512-x86.c Makefile
-	`echo $(LTCOMPILE) $(avx512f_cflags) -c $< | $(instrumentation_munging) `
+	`echo $(LTCOMPILE) $(avx512fvl_cflags) -c $< | $(instrumentation_munging) `
+
+sha512-avx512-i386.o: $(srcdir)/sha512-avx512-i386.c Makefile
+	`echo $(COMPILE) $(avx512fvl_cflags) -c $< | $(instrumentation_munging) `
+
+sha512-avx512-i386.lo: $(srcdir)/sha512-avx512-i386.c Makefile
+	`echo $(LTCOMPILE) $(avx512fvl_cflags) -c $< | $(instrumentation_munging) `

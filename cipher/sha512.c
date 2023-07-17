@@ -141,6 +141,14 @@
 #endif
 
 
+/* USE_AVX512_I386 indicates whether to compile with Intel AVX512/i386 code. */
+#undef USE_AVX512_I386
+#if defined(__i386) && defined(HAVE_COMPATIBLE_CC_X86_AVX512_INTRINSICS) && \
+    defined(ENABLE_AVX512_SUPPORT)
+# define USE_AVX512_I386 1
+#endif
+
+
 /* USE_PPC_CRYPTO indicates whether to enable PowerPC vector crypto
  * accelerated code. */
 #undef USE_PPC_CRYPTO
@@ -349,6 +357,19 @@ do_sha512_transform_i386_ssse3(void *ctx, const unsigned char *data,
 }
 #endif
 
+#ifdef USE_AVX512_I386
+unsigned int _gcry_sha512_transform_i386_avx512(u64 state[8],
+						const unsigned char *data,
+						size_t num_blks);
+
+static unsigned int
+do_sha512_transform_i386_avx512(void *ctx, const unsigned char *data,
+				size_t nblks)
+{
+  SHA512_CONTEXT *hd = ctx;
+  return _gcry_sha512_transform_i386_avx512 (hd->state.h, data, nblks);
+}
+#endif
 
 #ifdef USE_ARM_ASM
 unsigned int _gcry_sha512_transform_arm (SHA512_STATE *hd,
@@ -478,6 +499,10 @@ sha512_init_common (SHA512_CONTEXT *ctx, unsigned int flags)
 #ifdef USE_SSSE3_I386
   if ((features & HWF_INTEL_SSSE3) != 0)
     ctx->bctx.bwrite = do_sha512_transform_i386_ssse3;
+#endif
+#ifdef USE_AVX512_I386
+  if ((features & HWF_INTEL_AVX512) != 0)
+    ctx->bctx.bwrite = do_sha512_transform_i386_avx512;
 #endif
 #ifdef USE_S390X_CRYPTO
   ctx->use_s390x_crypto = 0;

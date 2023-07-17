@@ -3445,6 +3445,7 @@ if test "$found" = "1" ; then
       i?86-*-*)
          # Build with the assembly implementation
          GCRYPT_ASM_DIGESTS="$GCRYPT_ASM_DIGESTS sha512-ssse3-i386.lo"
+         GCRYPT_ASM_DIGESTS="$GCRYPT_ASM_DIGESTS sha512-avx512-i386.lo"
       ;;
       arm*-*-*)
          # Build with the assembly implementation
