@@ -230,6 +230,7 @@ leave:
       gcry_control(GCRYCTL_DUMP_SECMEM_STATS);
   }
 }
+
 static void check_mlkem_kat(const char *fname, unsigned mlkem_bits)
 {
   const size_t nb_kat_tests = 0; /* zero means all */
@@ -273,9 +274,11 @@ static void check_mlkem_kat(const char *fname, unsigned mlkem_bits)
 
   info("Checking ML-KEM KAT.\n");
 
+  fname = prepend_srcdir (fname);
   fp = fopen(fname, "r");
   if (!fp)
     die("error opening '%s': %s\n", fname, strerror(errno));
+  xfree ((void *)fname);
 
 
   while ((line = read_textline(fp, &lineno))
@@ -456,7 +459,6 @@ leave:
 
 int main(int argc, char **argv)
 {
-
   int last_argc = -1;
   char *fname   = NULL;
   unsigned i;
