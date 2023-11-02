@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include "mpi-internal.h"
 #include "g10lib.h"
+#include "longlong.h"
 #include "const-time.h"
 
 #define A_LIMB_1 ((mpi_limb_t)1)
@@ -198,20 +199,21 @@ _gcry_mpih_mod (mpi_ptr_t vp, mpi_size_t vsize,
 int
 _gcry_mpih_cmp_ui (mpi_ptr_t up, mpi_size_t usize, unsigned long v)
 {
-  int is_all_zero = 1;
+  unsigned int is_all_zero = 1;
+  unsigned int up0_same;
+  unsigned int up0_smaller;
+  mpi_limb_t diff_hi, diff_lo;
+  unsigned long ret;
   mpi_size_t i;
+
+  sub_ddmmss (diff_hi, diff_lo, 0, up[0], 0, v);
+  up0_same = mpih_limb_is_zero (diff_lo);
+  up0_smaller = diff_hi & 1;
 
   for (i = 1; i < usize; i++)
     is_all_zero &= mpih_limb_is_zero (up[i]);
 
-  if (is_all_zero)
-    {
-      if (up[0] < v)
-        return -1;
-      else if (up[0] > v)
-        return 1;
-      else
-        return 0;
-    }
-  return 1;
+  ret = ct_ulong_select (-1, 1, up0_smaller);
+  ret = ct_ulong_select (0, ret, up0_same);
+  return ct_ulong_select (ret, 1, is_all_zero);
 }
