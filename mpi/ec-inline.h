@@ -641,24 +641,33 @@ LIMB64_HILO(mpi_limb_t hi, mpi_limb_t lo)
 /* i386 addition/subtraction helpers.  */
 #if defined (__i386__) && defined(HAVE_CPU_ARCH_X86) && __GNUC__ >= 4
 
-#define ADD4_LIMB32(a3, a2, a1, a0, b3, b2, b1, b0, c3, c2, c1, c0) \
-  __asm__ ("addl %11, %3\n" \
-	   "adcl %10, %2\n" \
-	   "adcl %9, %1\n" \
-	   "adcl %8, %0\n" \
-	   : "=r" (a3), \
-	     "=&r" (a2), \
-	     "=&r" (a1), \
-	     "=&r" (a0) \
-	   : "0" ((mpi_limb_t)(b3)), \
-	     "1" ((mpi_limb_t)(b2)), \
-	     "2" ((mpi_limb_t)(b1)), \
-	     "3" ((mpi_limb_t)(b0)), \
-	     "g" ((mpi_limb_t)(c3)), \
-	     "g" ((mpi_limb_t)(c2)), \
-	     "g" ((mpi_limb_t)(c1)), \
-	     "g" ((mpi_limb_t)(c0)) \
-	   : "cc")
+#define ADD4_LIMB32(a3, a2, a1, a0, b3, b2, b1, b0, c3, c2, c1, c0) do { \
+    mpi_limb_t __carry4_32; \
+    __asm__ ("addl %7, %2\n" \
+	     "adcl %6, %1\n" \
+	     "sbbl %0, %0\n" \
+	     : "=r" (__carry4_32), \
+	       "=&r" (a1), \
+	       "=&r" (a0) \
+	     : "0" ((mpi_limb_t)(0)), \
+	       "1" ((mpi_limb_t)(b1)), \
+	       "2" ((mpi_limb_t)(b0)), \
+	       "g" ((mpi_limb_t)(c1)), \
+	       "g" ((mpi_limb_t)(c0)) \
+	     : "cc"); \
+    __asm__ ("addl $1, %2\n" \
+	     "adcl %7, %1\n" \
+	     "adcl %6, %0\n" \
+	     : "=r" (a3), \
+	       "=&r" (a2), \
+	       "=&r" (__carry4_32) \
+	     : "0" ((mpi_limb_t)(b3)), \
+	       "1" ((mpi_limb_t)(b2)), \
+	       "2" ((mpi_limb_t)(__carry4_32)), \
+	       "g" ((mpi_limb_t)(c3)), \
+	       "g" ((mpi_limb_t)(c2)) \
+	   : "cc"); \
+  } while (0)
 
 #define ADD6_LIMB32(a5, a4, a3, a2, a1, a0, b5, b4, b3, b2, b1, b0, \
 		    c5, c4, c3, c2, c1, c0) do { \
@@ -697,24 +706,33 @@ LIMB64_HILO(mpi_limb_t hi, mpi_limb_t lo)
 	   : "cc"); \
   } while (0)
 
-#define SUB4_LIMB32(a3, a2, a1, a0, b3, b2, b1, b0, c3, c2, c1, c0) \
-  __asm__ ("subl %11, %3\n" \
-	   "sbbl %10, %2\n" \
-	   "sbbl %9, %1\n" \
-	   "sbbl %8, %0\n" \
-	   : "=r" (a3), \
-	     "=&r" (a2), \
-	     "=&r" (a1), \
-	     "=&r" (a0) \
-	   : "0" ((mpi_limb_t)(b3)), \
-	     "1" ((mpi_limb_t)(b2)), \
-	     "2" ((mpi_limb_t)(b1)), \
-	     "3" ((mpi_limb_t)(b0)), \
-	     "g" ((mpi_limb_t)(c3)), \
-	     "g" ((mpi_limb_t)(c2)), \
-	     "g" ((mpi_limb_t)(c1)), \
-	     "g" ((mpi_limb_t)(c0)) \
-	   : "cc")
+#define SUB4_LIMB32(a3, a2, a1, a0, b3, b2, b1, b0, c3, c2, c1, c0)do { \
+    mpi_limb_t __borrow4_32; \
+    __asm__ ("subl %7, %2\n" \
+	     "sbbl %6, %1\n" \
+	     "sbbl %0, %0\n" \
+	     : "=r" (__borrow4_32), \
+	       "=&g" (a1), \
+	       "=&g" (a0) \
+	     : "0" ((mpi_limb_t)(0)), \
+	       "1" ((mpi_limb_t)(b1)), \
+	       "2" ((mpi_limb_t)(b0)), \
+	       "re" ((mpi_limb_t)(c1)), \
+	       "re" ((mpi_limb_t)(c0)) \
+	     : "cc"); \
+    __asm__ ("addl $1, %2\n" \
+	     "sbbl %7, %1\n" \
+	     "sbbl %6, %0\n" \
+	     : "=g" (a3), \
+	       "=&g" (a2), \
+	       "=&g" (__borrow4_32) \
+	     : "0" ((mpi_limb_t)(b3)), \
+	       "1" ((mpi_limb_t)(b2)), \
+	       "2" ((mpi_limb_t)(__borrow4_32)), \
+	       "re" ((mpi_limb_t)(c3)), \
+	       "re" ((mpi_limb_t)(c2)) \
+	   : "cc"); \
+  } while (0)
 
 #define SUB6_LIMB32(a5, a4, a3, a2, a1, a0, b5, b4, b3, b2, b1, b0, \
 		    c5, c4, c3, c2, c1, c0) do { \
@@ -724,32 +742,32 @@ LIMB64_HILO(mpi_limb_t hi, mpi_limb_t lo)
 	     "sbbl %8, %1\n" \
 	     "sbbl %0, %0\n" \
 	     : "=r" (__borrow6_32), \
-	       "=&r" (a2), \
-	       "=&r" (a1), \
-	       "=&r" (a0) \
+	       "=&g" (a2), \
+	       "=&g" (a1), \
+	       "=&g" (a0) \
 	     : "0" ((mpi_limb_t)(0)), \
 	       "1" ((mpi_limb_t)(b2)), \
 	       "2" ((mpi_limb_t)(b1)), \
 	       "3" ((mpi_limb_t)(b0)), \
-	       "g" ((mpi_limb_t)(c2)), \
-	       "g" ((mpi_limb_t)(c1)), \
-	       "g" ((mpi_limb_t)(c0)) \
+	       "re" ((mpi_limb_t)(c2)), \
+	       "re" ((mpi_limb_t)(c1)), \
+	       "re" ((mpi_limb_t)(c0)) \
 	     : "cc"); \
     __asm__ ("addl $1, %3\n" \
 	     "sbbl %10, %2\n" \
 	     "sbbl %9, %1\n" \
 	     "sbbl %8, %0\n" \
-	     : "=r" (a5), \
-	       "=&r" (a4), \
-	       "=&r" (a3), \
-	       "=&r" (__borrow6_32) \
+	     : "=g" (a5), \
+	       "=&g" (a4), \
+	       "=&g" (a3), \
+	       "=&g" (__borrow6_32) \
 	     : "0" ((mpi_limb_t)(b5)), \
 	       "1" ((mpi_limb_t)(b4)), \
 	       "2" ((mpi_limb_t)(b3)), \
 	       "3" ((mpi_limb_t)(__borrow6_32)), \
-	       "g" ((mpi_limb_t)(c5)), \
-	       "g" ((mpi_limb_t)(c4)), \
-	       "g" ((mpi_limb_t)(c3)) \
+	       "re" ((mpi_limb_t)(c5)), \
+	       "re" ((mpi_limb_t)(c4)), \
+	       "re" ((mpi_limb_t)(c3)) \
 	   : "cc"); \
   } while (0)
 
@@ -819,7 +837,6 @@ LIMB64_HILO(mpi_limb_t hi, mpi_limb_t lo)
 	     "Ir" ((mpi_limb_t)(C1)), \
 	     "Ir" ((mpi_limb_t)(C0)) \
 	   : "cc")
-
 
 #define SUB6_LIMB32(A5, A4, A3, A2, A1, A0, B5, B4, B3, B2, B1, B0, \
 		    C5, C4, C3, C2, C1, C0) do { \
