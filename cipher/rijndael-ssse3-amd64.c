@@ -163,7 +163,7 @@ extern void _gcry_aes_ssse3_decrypt_core(const void *key, u64 nrounds);
 
 
 void ASM_FUNC_ATTR
-_gcry_aes_ssse3_do_setkey (RIJNDAEL_context *ctx, const byte *key)
+_gcry_aes_ssse3_do_setkeyo (RIJNDAEL_context *ctx, const byte *key)
 {
   unsigned int keybits = (ctx->rounds - 10) * 32 + 128;
   byte ssse3_state[SSSE3_STATE_SIZE];
@@ -217,7 +217,7 @@ do_ssse3_prepare_decryption (RIJNDAEL_context *ctx,
 }
 
 void ASM_FUNC_ATTR
-_gcry_aes_ssse3_prepare_decryption (RIJNDAEL_context *ctx)
+_gcry_aes_ssse3_prepare_decryptiono (RIJNDAEL_context *ctx)
 {
   byte ssse3_state[SSSE3_STATE_SIZE];
 
@@ -244,7 +244,7 @@ do_vpaes_ssse3_dec (const RIJNDAEL_context *ctx, unsigned int nrounds)
 
 
 unsigned int ASM_FUNC_ATTR
-_gcry_aes_ssse3_encrypt (const RIJNDAEL_context *ctx, unsigned char *dst,
+_gcry_aes_ssse3_encrypto (const RIJNDAEL_context *ctx, unsigned char *dst,
                         const unsigned char *src)
 {
   unsigned int nrounds = ctx->rounds;
@@ -266,7 +266,7 @@ _gcry_aes_ssse3_encrypt (const RIJNDAEL_context *ctx, unsigned char *dst,
 
 
 void ASM_FUNC_ATTR
-_gcry_aes_ssse3_cfb_enc (RIJNDAEL_context *ctx, unsigned char *iv,
+_gcry_aes_ssse3_cfb_enco (RIJNDAEL_context *ctx, unsigned char *iv,
                          unsigned char *outbuf, const unsigned char *inbuf,
                          size_t nblocks)
 {
@@ -305,7 +305,7 @@ _gcry_aes_ssse3_cfb_enc (RIJNDAEL_context *ctx, unsigned char *iv,
 
 
 void ASM_FUNC_ATTR
-_gcry_aes_ssse3_cbc_enc (RIJNDAEL_context *ctx, unsigned char *iv,
+_gcry_aes_ssse3_cbc_enco (RIJNDAEL_context *ctx, unsigned char *iv,
                          unsigned char *outbuf, const unsigned char *inbuf,
                          size_t nblocks, int cbc_mac)
 {
@@ -350,7 +350,7 @@ _gcry_aes_ssse3_cbc_enc (RIJNDAEL_context *ctx, unsigned char *iv,
 
 
 void ASM_FUNC_ATTR
-_gcry_aes_ssse3_ctr_enc (RIJNDAEL_context *ctx, unsigned char *ctr,
+_gcry_aes_ssse3_ctr_enco (RIJNDAEL_context *ctx, unsigned char *ctr,
                          unsigned char *outbuf, const unsigned char *inbuf,
                          size_t nblocks)
 {
@@ -417,7 +417,7 @@ _gcry_aes_ssse3_ctr_enc (RIJNDAEL_context *ctx, unsigned char *ctr,
 
 
 unsigned int ASM_FUNC_ATTR
-_gcry_aes_ssse3_decrypt (const RIJNDAEL_context *ctx, unsigned char *dst,
+_gcry_aes_ssse3_decrypto (const RIJNDAEL_context *ctx, unsigned char *dst,
                          const unsigned char *src)
 {
   unsigned int nrounds = ctx->rounds;
@@ -439,7 +439,7 @@ _gcry_aes_ssse3_decrypt (const RIJNDAEL_context *ctx, unsigned char *dst,
 
 
 void ASM_FUNC_ATTR
-_gcry_aes_ssse3_cfb_dec (RIJNDAEL_context *ctx, unsigned char *iv,
+_gcry_aes_ssse3_cfb_deco (RIJNDAEL_context *ctx, unsigned char *iv,
                          unsigned char *outbuf, const unsigned char *inbuf,
                          size_t nblocks)
 {
@@ -479,7 +479,7 @@ _gcry_aes_ssse3_cfb_dec (RIJNDAEL_context *ctx, unsigned char *iv,
 
 
 void ASM_FUNC_ATTR
-_gcry_aes_ssse3_cbc_dec (RIJNDAEL_context *ctx, unsigned char *iv,
+_gcry_aes_ssse3_cbc_deco (RIJNDAEL_context *ctx, unsigned char *iv,
                          unsigned char *outbuf, const unsigned char *inbuf,
                          size_t nblocks)
 {
@@ -663,7 +663,7 @@ ssse3_ocb_dec (gcry_cipher_hd_t c, void *outbuf_arg,
 
 
 size_t ASM_FUNC_ATTR
-_gcry_aes_ssse3_ocb_crypt(gcry_cipher_hd_t c, void *outbuf_arg,
+_gcry_aes_ssse3_ocb_crypto(gcry_cipher_hd_t c, void *outbuf_arg,
                           const void *inbuf_arg, size_t nblocks, int encrypt)
 {
   if (encrypt)
@@ -676,7 +676,7 @@ _gcry_aes_ssse3_ocb_crypt(gcry_cipher_hd_t c, void *outbuf_arg,
 
 
 size_t ASM_FUNC_ATTR
-_gcry_aes_ssse3_ocb_auth (gcry_cipher_hd_t c, const void *abuf_arg,
+_gcry_aes_ssse3_ocb_autho (gcry_cipher_hd_t c, const void *abuf_arg,
                           size_t nblocks)
 {
   RIJNDAEL_context *ctx = (void *)&c->context.c;
