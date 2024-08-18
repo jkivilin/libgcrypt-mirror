@@ -1,5 +1,5 @@
 /* SIMD128 intrinsics implementation vector permutation AES for Libgcrypt
- * Copyright (C) 2014-2024 Jussi Kivilinna <jussi.kivilinna@iki.fi>
+ * Copyright (C) 2024 Jussi Kivilinna <jussi.kivilinna@iki.fi>
  *
  * This file is part of Libgcrypt.
  *
@@ -95,7 +95,7 @@
 #ifdef __ARM_NEON
 
 /**********************************************************************
-  AT&T x86 asm to intrinsics conversion macros (ARMv8)
+  AT&T x86 asm to intrinsics conversion macros (ARM)
  **********************************************************************/
 
 #include <arm_neon.h>
@@ -106,24 +106,25 @@
 #define pandn128(a, o)          (o = vbicq_u64(a, o))
 #define pxor128(a, o)           (o = veorq_u64(o, a))
 #define paddq128(a, o)          (o = vaddq_u64(o, a))
+#define paddb128(a, o)          (o = (__m128i)vaddq_u8((uint8x16_t)o, (uint8x16_t)a))
 
 #define psrld128(s, o)          (o = (__m128i)vshrq_n_u32((uint32x4_t)o, s))
 #define psrldq128(s, o)         ({ uint64x2_t __tmp = { 0, 0 }; \
-				  o = (__m128i)vec_sld((uint8x16_t)__tmp, \
-						       (uint8x16_t)o, (16 - (s)) & 15);})
+				   o = (__m128i)vextq_u8((uint8x16_t)o, \
+				                         (uint8x16_t)__tmp, (s) & 15);})
 #define pslldq128(s, o)         ({ uint64x2_t __tmp = { 0, 0 }; \
-				  o = (__m128i)vec_sld((uint8x16_t)o, \
-						       (uint8x16_t)__tmp, (s) & 15);})
+                                   o = (__m128i)vextq_u8((uint8x16_t)__tmp, \
+                                                         (uint8x16_t)o, (16 - (s)) & 15);})
 
 #define pshufb128(m8, o)        (o = (__m128i)vqtbl1q_u8((uint8x16_t)o, (uint8x16_t)m8))
 #define pshufd128(m32, a, o)    ({ static const __m128i __tmp = PSHUFD_MASK_TO_PSHUFB_MASK(m32); \
 				   movdqa128(a, o); \
 				   pshufb128(__tmp, o); })
-#define pshufd128_0x93(a, o)    (o = (__m128i)vextq_u8((uint8x16_t)a, (uint8x16_t)a, 4))
+#define pshufd128_0x93(a, o)    (o = (__m128i)vextq_u8((uint8x16_t)a, (uint8x16_t)a, 12))
 #define pshufd128_0xFF(a, o)    (o = (__m128i)vdupq_laneq_u32((uint32x4_t)a, 3))
 #define pshufd128_0xFE(a, o)    pshufd128(0xFE, a, o)
 
-#define palignr128(s, a, o)     (o = (__m128i)vextq_u8((uint8x16_t)o, (uint8x16_t)a, s))
+#define palignr128(s, a, o)     (o = (__m128i)vextq_u8((uint8x16_t)a, (uint8x16_t)o, s))
 
 #define movdqa128(a, o)         (o = a)
 
@@ -136,6 +137,40 @@
 #define movdqu128_memst(a, o)   vst1q_u8((uint8_t *)(o), (uint8x16_t)a)
 
 #define memory_barrier_with_vec(a) __asm__("" : "+w"(a) :: "memory")
+
+#define clear_vec_regs() __asm__ volatile("eor v0.16b, v0.16b, v0.16b;\n" \
+					  "mov v1.16b, v0.16b;\n" \
+					  "mov v2.16b, v0.16b;\n" \
+					  "mov v3.16b, v0.16b;\n" \
+					  "mov v4.16b, v0.16b;\n" \
+					  "mov v5.16b, v0.16b;\n" \
+					  "mov v6.16b, v0.16b;\n" \
+					  "mov v7.16b, v0.16b;\n" \
+					  /* v8-v15 are ABI callee saved and \
+					   * get cleared by function \
+					   * epilog when used. */ \
+					  "mov v16.16b, v0.16b;\n" \
+					  "mov v17.16b, v0.16b;\n" \
+					  "mov v18.16b, v0.16b;\n" \
+					  "mov v19.16b, v0.16b;\n" \
+					  "mov v20.16b, v0.16b;\n" \
+					  "mov v21.16b, v0.16b;\n" \
+					  "mov v22.16b, v0.16b;\n" \
+					  "mov v23.16b, v0.16b;\n" \
+					  "mov v24.16b, v0.16b;\n" \
+					  "mov v25.16b, v0.16b;\n" \
+					  "mov v26.16b, v0.16b;\n" \
+					  "mov v27.16b, v0.16b;\n" \
+					  "mov v28.16b, v0.16b;\n" \
+					  "mov v29.16b, v0.16b;\n" \
+					  "mov v30.16b, v0.16b;\n" \
+					  "mov v31.16b, v0.16b;\n" \
+					  ::: "memory", "v0", "v1", "v2", \
+					      "v3", "v4", "v5", "v6", "v7", \
+					      "v16", "v17", "v18", "v19", \
+					      "v20", "v21", "v22", "v23", \
+					      "v24", "v25", "v26", "v27", \
+					      "v28", "v29", "v30", "v31")
 
 #endif /* __ARM_NEON */
 
@@ -151,6 +186,7 @@
 #define pandn128(a, o)          (o = _mm_andnot_si128(o, a))
 #define pxor128(a, o)           (o = _mm_xor_si128(o, a))
 #define paddq128(a, o)          (o = _mm_add_epi64(o, a))
+#define vpaddb128(a, o)         (o = _mm_add_epi8(o, a))
 
 #define psrld128(s, o)          (o = _mm_srli_epi32(o, s))
 #define psrldq128(s, o)         (o = _mm_srli_si128(o, s))
@@ -175,6 +211,42 @@
 #define movdqu128_memst(a, o)   _mm_storeu_si128((__m128i *)(o), a)
 
 #define memory_barrier_with_vec(a) __asm__("" : "+x"(a) :: "memory")
+
+#ifdef __WIN64__
+#define clear_vec_regs() __asm__ volatile("pxor %%xmm0, %%xmm0\n" \
+					  "pxor %%xmm1, %%xmm1\n" \
+					  "pxor %%xmm2, %%xmm2\n" \
+					  "pxor %%xmm3, %%xmm3\n" \
+					  "pxor %%xmm4, %%xmm4\n" \
+					  "pxor %%xmm5, %%xmm5\n" \
+					  /* xmm6-xmm15 are ABI callee \
+					   * saved and get cleared by \
+					   * function epilog when used. */ \
+					  ::: "memory", "xmm0", "xmm1", \
+					      "xmm2", "xmm3", "xmm4", "xmm5")
+#else
+#define clear_vec_regs() __asm__ volatile("pxor %%xmm0, %%xmm0\n" \
+					  "pxor %%xmm1, %%xmm1\n" \
+					  "pxor %%xmm2, %%xmm2\n" \
+					  "pxor %%xmm3, %%xmm3\n" \
+					  "pxor %%xmm4, %%xmm4\n" \
+					  "pxor %%xmm5, %%xmm5\n" \
+					  "pxor %%xmm6, %%xmm6\n" \
+					  "pxor %%xmm7, %%xmm7\n" \
+					  "pxor %%xmm8, %%xmm8\n" \
+					  "pxor %%xmm9, %%xmm9\n" \
+					  "pxor %%xmm10, %%xmm10\n" \
+					  "pxor %%xmm11, %%xmm11\n" \
+					  "pxor %%xmm12, %%xmm12\n" \
+					  "pxor %%xmm13, %%xmm13\n" \
+					  "pxor %%xmm14, %%xmm14\n" \
+					  "pxor %%xmm15, %%xmm15\n" \
+					  ::: "memory", "xmm0", "xmm1", \
+					      "xmm2", "xmm3", "xmm4", "xmm5", \
+					      "xmm6", "xmm7", "xmm8", "xmm9", \
+					      "xmm10", "xmm11", "xmm12", \
+					      "xmm13", "xmm14", "xmm15")
+#endif
 
 #endif /* x86 */
 
@@ -837,7 +909,7 @@ aes_schedule_256(const byte *key, byte *keysched, int decrypt,
   aes_schedule_mangle_last(xmm0, keysched, decrypt, rotoffs, xmm9);
 }
 
-static ASM_FUNC_ATTR_NOINLINE void
+ASM_FUNC_ATTR_NOINLINE static void
 aes_schedule_core(const byte *key, unsigned int keybits, byte *keysched,
 		  int decrypt, unsigned int rotoffs)
 {
@@ -885,19 +957,43 @@ aes_schedule_core(const byte *key, unsigned int keybits, byte *keysched,
     }
 }
 
-ASM_FUNC_ATTR void
+ASM_FUNC_ATTR_NOINLINE void
 FUNC_SETKEY (RIJNDAEL_context *ctx, const byte *key)
 {
   unsigned int keybits = (ctx->rounds - 10) * 32 + 128;
+  __m128i xmm0, xmm1;
 
   aes_schedule_core(key, keybits, (byte *)&ctx->keyschenc32[0][0], 0, 48 / 16);
 
   /* Save key for setting up decryption. */
-  memcpy (&ctx->keyschdec32[0][0], key, keybits / 8);
+  switch (keybits)
+    {
+    default:
+    case 128:
+      movdqu128_memld(key, xmm0);
+      movdqu128_memst(xmm0, ((byte *)&ctx->keyschdec32[0][0]));
+      break;
+
+    case 192:
+      movdqu128_memld(key, xmm0);
+      movdqu128_memld(key + 8, xmm1);
+      movdqu128_memst(xmm0, ((byte *)&ctx->keyschdec32[0][0]));
+      movdqu128_memst(xmm1, ((byte *)&ctx->keyschdec32[0][0]) + 8);
+      break;
+
+    case 256:
+      movdqu128_memld(key, xmm0);
+      movdqu128_memld(key + 16, xmm1);
+      movdqu128_memst(xmm0, ((byte *)&ctx->keyschdec32[0][0]));
+      movdqu128_memst(xmm1, ((byte *)&ctx->keyschdec32[0][0]) + 16);
+      break;
+    }
+
+  clear_vec_regs();
 }
 
 
-void ASM_FUNC_ATTR
+ASM_FUNC_ATTR_NOINLINE void
 FUNC_PREPARE_DEC (RIJNDAEL_context *ctx)
 {
   unsigned int keybits = (ctx->rounds - 10) * 32 + 128;
@@ -905,6 +1001,8 @@ FUNC_PREPARE_DEC (RIJNDAEL_context *ctx)
   aes_schedule_core((byte *)&ctx->keyschdec32[0][0], keybits,
 		    (byte *)&ctx->keyschdec32[ctx->rounds][0], 1,
 		    ((keybits == 192) ? 0 : 32) / 16);
+
+  clear_vec_regs();
 }
 
 #define enc_preload(xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15) \
@@ -1139,6 +1237,8 @@ FUNC_ENCRYPT (const RIJNDAEL_context *ctx, unsigned char *dst,
 
   movdqu128_memst(xmm0, dst);
 
+  clear_vec_regs();
+
   return 0;
 }
 
@@ -1156,6 +1256,8 @@ FUNC_DECRYPT (const RIJNDAEL_context *ctx, unsigned char *dst,
 			  xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15, xmm8);
 
   movdqu128_memst(xmm0, dst);
+
+  clear_vec_regs();
 
   return 0;
 }
@@ -1186,6 +1288,8 @@ FUNC_CFB_ENC (RIJNDAEL_context *ctx, unsigned char *iv,
     }
 
   movdqu128_memst(xmm0, iv);
+
+  clear_vec_regs();
 }
 
 ASM_FUNC_ATTR_NOINLINE void
@@ -1217,6 +1321,8 @@ FUNC_CBC_ENC (RIJNDAEL_context *ctx, unsigned char *iv,
     }
 
   movdqu128_memst(xmm7, iv);
+
+  clear_vec_regs();
 }
 
 ASM_FUNC_ATTR_NOINLINE void
@@ -1224,37 +1330,48 @@ FUNC_CTR_ENC (RIJNDAEL_context *ctx, unsigned char *ctr,
 	      unsigned char *outbuf, const unsigned char *inbuf,
 	      size_t nblocks)
 {
-  __m128i xmm0, xmm1, xmm6, xmm7;
+  __m128i xmm0, xmm1, xmm6, xmm7, xmm8;
   __m128i xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15;
   static const __m128i be_mask =
     M128I_BYTE(15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0);
+  static const __m128i bigendian_add =
+    M128I_BYTE(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
   unsigned int rounds = ctx->rounds;
   u64 ctrlow = buf_get_be64(ctr + 8);
 
   enc_preload(xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15);
 
-  movdqa128(be_mask, xmm6); /* Preload mask */
+  movdqa128(bigendian_add, xmm8); /* Preload byte add */
   movdqu128_memld(ctr, xmm7); /* Preload CTR */
+  movdqa128(be_mask, xmm6); /* Preload mask */
 
   for (; nblocks; nblocks--)
     {
       movdqa128(xmm7, xmm0);
-      pshufb128(xmm6, xmm7);
 
-      /* detect if 64-bit carry handling is needed */
-      ctrlow++;
-      if (ctrlow == 0)
+      /* detect if 8-bit carry handling is needed */
+      if ((++ctrlow & 0xff) == 0)
 	{
-	  static const __m128i carry_add = M128I_U64(1, 1);
-	  paddq128(carry_add, xmm7);
+	  pshufb128(xmm6, xmm7);
+
+	  /* detect if 64-bit carry handling is needed */
+	  if (ctrlow == 0)
+	    {
+	      static const __m128i carry_add = M128I_U64(1, 1);
+	      paddq128(carry_add, xmm7);
+	    }
+	  else
+	    {
+	      static const __m128i nocarry_add = M128I_U64(1, 0);
+	      paddq128(nocarry_add, xmm7);
+	    }
+
+	  pshufb128(xmm6, xmm7);
 	}
       else
 	{
-	  static const __m128i nocarry_add = M128I_U64(1, 0);
-	  paddq128(nocarry_add, xmm7);
+	  paddb128(xmm8, xmm7);
 	}
-
-      pshufb128(xmm6, xmm7);
 
       xmm0 = aes_encrypt_core(xmm0, ctx->keyschenc[0][0], rounds,
 			      xmm9, xmm10, xmm11, xmm12, xmm13, xmm14, xmm15);
@@ -1268,6 +1385,8 @@ FUNC_CTR_ENC (RIJNDAEL_context *ctx, unsigned char *ctr,
     }
 
   movdqu128_memst(xmm7, ctr);
+
+  clear_vec_regs();
 }
 
 ASM_FUNC_ATTR_NOINLINE void
@@ -1297,6 +1416,8 @@ FUNC_CFB_DEC (RIJNDAEL_context *ctx, unsigned char *iv,
     }
 
   movdqu128_memst(xmm0, iv);
+
+  clear_vec_regs();
 }
 
 ASM_FUNC_ATTR_NOINLINE void
@@ -1336,6 +1457,8 @@ FUNC_CBC_DEC (RIJNDAEL_context *ctx, unsigned char *iv,
     }
 
   movdqu128_memst(xmm7, iv);
+
+  clear_vec_regs();
 }
 
 static ASM_FUNC_ATTR_NOINLINE size_t
@@ -1384,6 +1507,8 @@ aes_simd128_ocb_enc (gcry_cipher_hd_t c, void *outbuf_arg,
   c->u_mode.ocb.data_nblocks = n;
   movdqu128_memst(xmm7, c->u_iv.iv);
   movdqu128_memst(xmm6, c->u_ctr.ctr);
+
+  clear_vec_regs();
 
   return 0;
 }
@@ -1442,6 +1567,8 @@ aes_simd128_ocb_dec (gcry_cipher_hd_t c, void *outbuf_arg,
   movdqu128_memst(xmm7, c->u_iv.iv);
   movdqu128_memst(xmm6, c->u_ctr.ctr);
 
+  clear_vec_regs();
+
   return 0;
 }
 
@@ -1495,6 +1622,8 @@ FUNC_OCB_AUTH(gcry_cipher_hd_t c, const void *abuf_arg, size_t nblocks)
   c->u_mode.ocb.aad_nblocks = n;
   movdqu128_memst(xmm7, c->u_mode.ocb.aad_offset);
   movdqu128_memst(xmm6, c->u_mode.ocb.aad_sum);
+
+  clear_vec_regs();
 
   return 0;
 }
