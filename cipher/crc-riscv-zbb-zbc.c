@@ -43,17 +43,31 @@
 #define ASM_FUNC_ATTR_NOINLINE ASM_FUNC_ATTR NO_INLINE
 
 
+typedef struct
+{
+  u64 lo;
+  u64 hi;
+} u64x2;
+
+
 /* Constants structure for generic reflected/non-reflected CRC32 CLMUL
  * functions. */
 struct crc32_consts_s
 {
+  /* k: { x^(32*5), x^(32*3), x^(32*2) } mod P(x) */
+  u64 k[3];
   /* my_p: { floor(x^64 / P(x)), P(x) } */
   u64 my_p[2];
 };
 
+
 /* CLMUL constants for CRC32 and CRC32RFC1510. */
 static const struct crc32_consts_s crc32_consts =
 {
+  { /* k[3] = reverse_33bits( x^(32*y) mod P(x) ) */
+    U64_C(0x1751997d0), U64_C(0x0ccaa009e), /* y = { 5, 3 } */
+    U64_C(0x163cd6124)                      /* y = 2 */
+  },
   { /* my_p[2] = reverse_33bits ( { floor(x^64 / P(x)), P(x) } ) */
     U64_C(0x1f7011641), U64_C(0x1db710641)
   }
@@ -148,6 +162,60 @@ load_unaligned_u32(const void *ptr)
     }
 }
 
+static ASM_FUNC_ATTR_INLINE u64x2
+load_aligned_u64x2(const void *ptr)
+{
+  u64x2 vec;
+
+  asm ("ld %0, 0(%1)"
+       : "=r" (vec.lo)
+       : "r" (ptr)
+       : "memory");
+  asm ("ld %0, 8(%1)"
+       : "=r" (vec.hi)
+       : "r" (ptr)
+       : "memory");
+
+  return vec;
+}
+
+static ASM_FUNC_ATTR_INLINE u64x2
+load_unaligned_u64x2(const void *ptr)
+{
+  if (((uintptr_t)ptr & 7) == 0)
+    {
+      /* aligned load */
+      return load_aligned_u64x2(ptr);
+    }
+  else
+    {
+      /* unaligned load */
+      const bufhelp_u64_t *ptr_u64 = ptr;
+      u64x2 vec;
+      vec.lo = ptr_u64[0].a;
+      vec.hi = ptr_u64[1].a;
+      return vec;
+    }
+}
+
+static ASM_FUNC_ATTR_INLINE u64x2
+clmul_128(u64 a, u64 b)
+{
+  u64x2 res;
+  res.lo = clmul_low(a, b);
+  res.hi = clmul_high(a, b);
+  return res;
+}
+
+static ASM_FUNC_ATTR_INLINE u64x2
+xor_128(u64x2 a, u64x2 b)
+{
+  u64x2 res;
+  res.lo = a.lo ^ b.lo;
+  res.hi = a.hi ^ b.hi;
+  return res;
+}
+
 static ASM_FUNC_ATTR_INLINE u64
 crc32r_reduction_4 (u64 data, u64 crc, const struct crc32_consts_s *consts)
 {
@@ -160,12 +228,112 @@ crc32r_reduction_4 (u64 data, u64 crc, const struct crc32_consts_s *consts)
   return (step2 >> 32) ^ crc;
 }
 
+void
+do_print_xmm(const char *type, u64 arr[2]);
+
 static ASM_FUNC_ATTR_INLINE void
 do_crc32r (u32 *pcrc, const byte *inbuf, size_t inlen,
 	   const struct crc32_consts_s *consts)
 {
   u64 crc = *pcrc;
   u64 data;
+
+  if (0&&inlen >= 16)
+    {
+      u64x2 x0, x1, x6, x5;
+
+      // --- Initial Setup: Load initial CRC and first 16 bytes of data ---
+      // movd %[crc], %%xmm1
+      x1.lo = crc;
+      x1.hi = 0;
+
+      // movdqu %[inbuf], %%xmm0
+      x0 = load_unaligned_u64x2(inbuf);
+
+      // movdqa %[k3k4], %%xmm6
+      x6.lo = consts->k[0]; // k[2]
+      x6.hi = consts->k[1]; // k[3]
+
+      // pxor %%xmm1, %%xmm0
+      x0 = xor_128(x0, x1);
+
+      // movdqa %[my_p], %%xmm5
+      x5.lo = consts->my_p[0]; // mu = floor(x^64/P(x))
+      x5.hi = consts->my_p[1]; // P(x)
+
+      inbuf += 16;
+      inlen -= 16;
+
+      // --- Main Folding Loop (Processes 16 bytes per iteration) ---
+      while (inlen >= 16)
+	{
+	  u64x2 x2, temp0, temp1;
+
+	  // movdqu %[inbuf], %%xmm2
+	  x2 = load_unaligned_u64x2(inbuf);
+
+	  // movdqa %%xmm0, %%xmm1
+	  x1 = x0;
+
+	  // pclmulqdq $0x00, %%xmm6, %%xmm0
+	  temp0 = clmul_128(x0.lo, x6.lo);
+	  // pclmulqdq $0x11, %%xmm6, %%xmm1
+	  temp1 = clmul_128(x1.hi, x6.hi);
+
+	  // pxor %%xmm2, %%xmm0
+	  // pxor %%xmm1, %%xmm0
+	  x0 = xor_128(temp0, x2);
+	  x0 = xor_128(x0, temp1);
+
+	  inbuf += 16;
+	  inlen -= 16;
+	}
+
+      // --- Final Folds and Reduction ---
+
+      // Reduce 128 bits to 96 bits
+      // movdqa %%xmm0, %%xmm1
+      x1 = x0;
+      // pclmulqdq $0x10, %%xmm6, %%xmm0
+      x0 = clmul_128(x0.lo, x6.hi);
+      // psrldq $8, %%xmm1
+      x1.lo = x1.hi;
+      x1.hi = 0;
+      // pxor %%xmm1, %%xmm0
+      x0 = xor_128(x0, x1);
+
+      // Reduce 96 bits to 64 bits
+      // pshufd $0xfc, %%xmm0, %%xmm1
+      x1.lo = (u32)x0.lo;
+      x1.hi = 0;
+      // pshufd $0xf9, %%xmm0, %%xmm0
+      x0.lo = (x0.lo >> 32) | (x0.hi << 32);
+      x0.hi = 0;
+      // pclmulqdq $0x00, %[k5], %%xmm1
+      x1 = clmul_128(x1.lo, consts->k[2]);
+      // pxor %%xmm1, %%xmm0
+      x0 = xor_128(x0, x1);
+
+      // --- Final Barrett Reduction (64 -> 32 bits) ---
+      // This block faithfully translates the validated assembly logic.
+      u64 c64 = x0.lo;
+      // pshufd $0xf3, %%xmm0, %%xmm1
+      u64x2 x1_tmp;
+      x1_tmp.lo = c64 << 32;
+      x1_tmp.hi = 0;
+      // pslldq $4, %%xmm0
+      x0.hi = c64 >> 32;
+      x0.lo = c64 << 32;
+      // pclmulqdq $0x00, %%xmm5, %%xmm1
+      u64x2 q = clmul_128(x1_tmp.lo, x5.lo);
+      // pclmulqdq $0x10, %%xmm5, %%xmm1
+      u64x2 r = clmul_128(q.lo, x5.hi);
+      // pxor %%xmm1, %%xmm0
+      x0 = xor_128(x0, r);
+
+      // pextrd $2, %%xmm0, %[out]
+      crc = (u32)x0.hi;
+    }
 
   while (inlen >= 4)
     {
