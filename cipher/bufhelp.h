@@ -40,32 +40,36 @@
 
 /* Functions for loading and storing unaligned u32 values of different
    endianness.  */
-static inline u32 buf_get_be32(const void *_buf)
+static inline u32
+buf_get_be32(const void *buf)
 {
-  const byte *in = _buf;
+  const byte *in = buf;
   return ((u32)in[0] << 24) | ((u32)in[1] << 16) | \
          ((u32)in[2] << 8) | (u32)in[3];
 }
 
-static inline u32 buf_get_le32(const void *_buf)
+static inline u32
+buf_get_le32(const void *buf)
 {
-  const byte *in = _buf;
+  const byte *in = buf;
   return ((u32)in[3] << 24) | ((u32)in[2] << 16) | \
          ((u32)in[1] << 8) | (u32)in[0];
 }
 
-static inline void buf_put_be32(void *_buf, u32 val)
+static inline void
+buf_put_be32(void *buf, u32 val)
 {
-  byte *out = _buf;
+  byte *out = buf;
   out[0] = val >> 24;
   out[1] = val >> 16;
   out[2] = val >> 8;
   out[3] = val;
 }
 
-static inline void buf_put_le32(void *_buf, u32 val)
+static inline void
+buf_put_le32(void *buf, u32 val)
 {
-  byte *out = _buf;
+  byte *out = buf;
   out[3] = val >> 24;
   out[2] = val >> 16;
   out[1] = val >> 8;
@@ -75,27 +79,30 @@ static inline void buf_put_le32(void *_buf, u32 val)
 
 /* Functions for loading and storing unaligned u64 values of different
    endianness.  */
-static inline u64 buf_get_be64(const void *_buf)
+static inline u64
+buf_get_be64(const void *buf)
 {
-  const byte *in = _buf;
+  const byte *in = buf;
   return ((u64)in[0] << 56) | ((u64)in[1] << 48) | \
          ((u64)in[2] << 40) | ((u64)in[3] << 32) | \
          ((u64)in[4] << 24) | ((u64)in[5] << 16) | \
          ((u64)in[6] << 8) | (u64)in[7];
 }
 
-static inline u64 buf_get_le64(const void *_buf)
+static inline u64
+buf_get_le64(const void *buf)
 {
-  const byte *in = _buf;
+  const byte *in = buf;
   return ((u64)in[7] << 56) | ((u64)in[6] << 48) | \
          ((u64)in[5] << 40) | ((u64)in[4] << 32) | \
          ((u64)in[3] << 24) | ((u64)in[2] << 16) | \
          ((u64)in[1] << 8) | (u64)in[0];
 }
 
-static inline void buf_put_be64(void *_buf, u64 val)
+static inline void
+buf_put_be64(void *buf, u64 val)
 {
-  byte *out = _buf;
+  byte *out = buf;
   out[0] = val >> 56;
   out[1] = val >> 48;
   out[2] = val >> 40;
@@ -106,9 +113,10 @@ static inline void buf_put_be64(void *_buf, u64 val)
   out[7] = val;
 }
 
-static inline void buf_put_le64(void *_buf, u64 val)
+static inline void
+buf_put_le64(void *buf, u64 val)
 {
-  byte *out = _buf;
+  byte *out = buf;
   out[7] = val >> 56;
   out[6] = val >> 48;
   out[5] = val >> 40;
@@ -118,70 +126,6 @@ static inline void buf_put_le64(void *_buf, u64 val)
   out[1] = val >> 8;
   out[0] = val;
 }
-
-#else /*BUFHELP_UNALIGNED_ACCESS*/
-
-typedef struct bufhelp_u32_s
-{
-  u32 a;
-} __attribute__((packed, aligned(1), may_alias)) bufhelp_u32_t;
-
-/* Functions for loading and storing unaligned u32 values of different
-   endianness.  */
-static inline u32 buf_get_be32(const void *_buf)
-{
-  return be_bswap32(((const bufhelp_u32_t *)_buf)->a);
-}
-
-static inline u32 buf_get_le32(const void *_buf)
-{
-  return le_bswap32(((const bufhelp_u32_t *)_buf)->a);
-}
-
-static inline void buf_put_be32(void *_buf, u32 val)
-{
-  bufhelp_u32_t *out = _buf;
-  out->a = be_bswap32(val);
-}
-
-static inline void buf_put_le32(void *_buf, u32 val)
-{
-  bufhelp_u32_t *out = _buf;
-  out->a = le_bswap32(val);
-}
-
-
-typedef struct bufhelp_u64_s
-{
-  u64 a;
-} __attribute__((packed, aligned(1), may_alias)) bufhelp_u64_t;
-
-/* Functions for loading and storing unaligned u64 values of different
-   endianness.  */
-static inline u64 buf_get_be64(const void *_buf)
-{
-  return be_bswap64(((const bufhelp_u64_t *)_buf)->a);
-}
-
-static inline u64 buf_get_le64(const void *_buf)
-{
-  return le_bswap64(((const bufhelp_u64_t *)_buf)->a);
-}
-
-static inline void buf_put_be64(void *_buf, u64 val)
-{
-  bufhelp_u64_t *out = _buf;
-  out->a = be_bswap64(val);
-}
-
-static inline void buf_put_le64(void *_buf, u64 val)
-{
-  bufhelp_u64_t *out = _buf;
-  out->a = le_bswap64(val);
-}
-
-#endif /*BUFHELP_UNALIGNED_ACCESS*/
-
 
 /* Host-endian get/put macros */
 #ifdef WORDS_BIGENDIAN
@@ -196,6 +140,150 @@ static inline void buf_put_le64(void *_buf, u64 val)
 # define buf_put_he64 buf_put_le64
 #endif
 
+#else /*BUFHELP_UNALIGNED_ACCESS*/
+
+typedef struct bufhelp_u32_s
+{
+  u32 a;
+} __attribute__((packed, aligned(1), may_alias)) bufhelp_u32_t;
+
+typedef struct bufhelp_u64_s
+{
+  u64 a;
+} __attribute__((packed, aligned(1), may_alias)) bufhelp_u64_t;
+
+/* RISC-V specific functions for unaligned u32/u64 memory accesses.
+   Utilize V extension when available for unaligned memory accesses as
+   it provides clean way for byte aligned access.
+ */
+#if defined (__riscv) && (__riscv_xlen == 64) && \
+    defined(__riscv_v_min_vlen) && (__riscv_v_min_vlen >= 64) && \
+    defined(HAVE_COMPATIBLE_CC_RISCV_VECTOR_INTRINSICS) && \
+    (WORDS_BIGENDIAN == 0)
+
+#include <riscv_vector.h>
+
+/* Functions for loading and storing aligned/unaligned u32/64 values of host
+   endianness.  */
+static inline u32
+buf_get_he32(const void *buf)
+{
+  return __riscv_vmv_x_s_u32m1_u32(
+    __riscv_vreinterpret_v_u8m1_u32m1(
+      __riscv_vle8_v_u8m1(buf, 4)));
+}
+
+static inline void
+buf_put_he32(void *buf, u32 val)
+{
+  __riscv_vse8_v_u8m1(buf,
+		      __riscv_vreinterpret_v_u32m1_u8m1(
+			__riscv_vmv_s_x_u32m1(val, 1)), 4);
+}
+
+static inline u64
+buf_get_he64(const void *buf)
+{
+  return __riscv_vmv_x_s_u64m1_u64(
+    __riscv_vreinterpret_v_u8m1_u64m1(
+      __riscv_vle8_v_u8m1(buf, 8)));
+}
+
+static inline void
+buf_put_he64(void *buf, u64 val)
+{
+  __riscv_vse8_v_u8m1(buf,
+		      __riscv_vreinterpret_v_u64m1_u8m1(
+			__riscv_vmv_s_x_u64m1(val, 1)), 8);
+}
+
+#else
+
+/* Generic functions for loading and storing aligned/unaligned u32/64 values of
+   host endianness.  */
+static inline u32
+buf_get_he32(const void *buf)
+{
+  const bufhelp_u32_t *in = buf;
+  return in->a;
+}
+
+static inline void
+buf_put_he32(void *buf, u32 val)
+{
+  bufhelp_u32_t *out = buf;
+  out->a = val;
+}
+
+static inline u64
+buf_get_he64(const void *buf)
+{
+  const bufhelp_u64_t *in = buf;
+  return in->a;
+}
+
+static inline void
+buf_put_he64(void *buf, u64 val)
+{
+  bufhelp_u64_t *out = buf;
+  out->a = val;
+}
+
+#endif
+
+/* Functions for loading and storing unaligned u32 values of different
+   endianness.  */
+static inline u32
+buf_get_be32(const void *buf)
+{
+  return be_bswap32(buf_get_he32(buf));
+}
+
+static inline u32
+buf_get_le32(const void *buf)
+{
+  return le_bswap32(buf_get_he32(buf));
+}
+
+static inline void
+buf_put_be32(void *buf, u32 val)
+{
+  buf_put_he32(buf, be_bswap32(val));
+}
+
+static inline void
+buf_put_le32(void *buf, u32 val)
+{
+  buf_put_he32(buf, le_bswap32(val));
+}
+
+/* Functions for loading and storing unaligned u64 values of different
+   endianness.  */
+static inline u64
+buf_get_be64(const void *buf)
+{
+  return be_bswap64(buf_get_he64(buf));
+}
+
+static inline u64
+buf_get_le64(const void *buf)
+{
+  return le_bswap64(buf_get_he64(buf));
+}
+
+static inline void
+buf_put_be64(void *buf, u64 val)
+{
+  buf_put_he64(buf, be_bswap64(val));
+}
+
+static inline void
+buf_put_le64(void *buf, u64 val)
+{
+  buf_put_he64(buf, le_bswap64(val));
+}
+
+#endif /*BUFHELP_UNALIGNED_ACCESS*/
 
 
 /* Optimized function for small buffer copying */
