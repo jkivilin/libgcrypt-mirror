@@ -77,10 +77,18 @@ FILES="	libmceliece-20230612/include-build/crypto_declassify.h
 	libmceliece-20230612/crypto_kem/6688128f/vec/wrap_dec.c
 	libmceliece-20230612/crypto_kem/6688128f/vec/wrap_enc.c
 	libmceliece-20230612/crypto_kem/6688128f/vec/wrap_keypair.c"
+PATCHES="mceliece6688128f-patches/0001-mceliece6688128f-fix-UBSAN-runtime-errors.patch
+         mceliece6688128f-patches/0002-mceliece6688128f-harden-mask-generation-against-bran.patch
+         mceliece6688128f-patches/0003-mceliece6688128f-use-const-time-helper-for-memory-co.patch
+         mceliece6688128f-patches/0004-mceliece6688128f-fix-stack-overflow-crash-on-win64-w.patch
+        "
+
 ###
 
 set -e
 cd $1
+mkdir -p mceliece6688128f-tmp
+(
 echo '/* mceliece6688128f.c - Classic McEliece for libgcrypt'
 echo ' * Copyright (C) 2023-2024 Simon Josefsson <simon@josefsson.org>'
 echo ' *'
@@ -248,3 +256,14 @@ void mceliece6688128f_keypair(uint8_t *pk,
   crypto_kem_keypair((unsigned char*) pk, (unsigned char*) sk);
 }
 EOF
+
+) > mceliece6688128f-tmp/mceliece6688128f.c
+cd mceliece6688128f-tmp
+for patchfile in $PATCHES; do
+  patch -s -p2 < ../$patchfile
+done
+cd ..
+cat mceliece6688128f-tmp/mceliece6688128f.c
+rm mceliece6688128f-tmp/mceliece6688128f.c.orig
+rm mceliece6688128f-tmp/mceliece6688128f.c
+rmdir mceliece6688128f-tmp
