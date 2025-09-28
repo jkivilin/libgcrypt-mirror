@@ -21,6 +21,10 @@
 
 #include "../src/gcrypt.h"
 
+#ifdef HAVE_VALGRIND_MEMCHECK_H
+#include <valgrind/memcheck.h>
+#endif
+
 #ifndef PGM
 # error Macro PGM not defined.
 #endif
@@ -58,6 +62,10 @@ static int verbose;
 static int debug;
 static int error_count;
 static int die_on_error;
+#ifdef HAVE_VALGRIND_MEMCHECK_H
+static int secret_mem_timing_validation_init;
+static int secret_mem_timing_validation_enabled;
+#endif
 
 /* If we have a decent libgpg-error we can use some gcc attributes.  */
 #ifdef GPGRT_ATTR_NORETURN
@@ -351,4 +359,47 @@ reverse_buffer (unsigned char *buffer, unsigned int length)
       buffer[length-1-i] = tmp;
     }
 }
+#endif
+
+#ifdef HAVE_VALGRIND_MEMCHECK_H
+static void
+init_secret_mem_validation (void)
+{
+  if (secret_mem_timing_validation_init)
+    return;
+
+  secret_mem_timing_validation_enabled =
+    getenv("GCRYPT_TEST_SECRET_MEM_TIMING") && RUNNING_ON_VALGRIND;
+
+  secret_mem_timing_validation_init = 1;
+}
+
+static void GPGRT_ATTR_UNUSED
+mark_secret_mem (const void *buf, size_t length)
+{
+  init_secret_mem_validation();
+
+  if (!secret_mem_timing_validation_enabled || length == 0)
+    return;
+
+  //printf("mark secret mem, %p : %zu\n", buf, length);
+
+  VALGRIND_MAKE_MEM_UNDEFINED (buf, length);
+}
+
+static void GPGRT_ATTR_UNUSED
+unmark_secret_mem (const void *buf, size_t length)
+{
+  init_secret_mem_validation();
+
+  if (!secret_mem_timing_validation_enabled || length == 0)
+    return;
+
+  //printf("unmark secret mem, %p : %zu\n", buf, length);
+
+  VALGRIND_MAKE_MEM_DEFINED (buf, length);
+}
+#else
+#define mark_secret_mem(buf, buflen) ((void)0)
+#define unmark_secret_mem(buf, buflen) ((void)0)
 #endif

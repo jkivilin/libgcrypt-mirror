@@ -43,6 +43,40 @@
 
 static int custom_data_file;
 
+static gcry_error_t
+test_kem_encap (int algo, const void *pubkey, size_t pubkey_len,
+		void *ciphertext, size_t ciphertext_len, void *shared,
+		size_t shared_len, const void *optional,
+		size_t optional_len)
+{
+  gcry_error_t ret;
+  mark_secret_mem(pubkey, pubkey_len);
+  mark_secret_mem(optional, optional_len);
+  ret = gcry_kem_encap(algo, pubkey, pubkey_len, ciphertext, ciphertext_len,
+		       shared, shared_len, optional, optional_len);
+  unmark_secret_mem(optional, optional_len);
+  unmark_secret_mem(pubkey, pubkey_len);
+  return ret;
+}
+
+static gcry_error_t
+test_kem_decap (int algo, const void *seckey, size_t seckey_len,
+		const void *ciphertext, size_t ciphertext_len,
+		void *shared, size_t shared_len, const void *optional,
+		size_t optional_len)
+{
+  gcry_error_t ret;
+  mark_secret_mem(seckey, seckey_len);
+  mark_secret_mem(ciphertext, ciphertext_len);
+  mark_secret_mem(optional, optional_len);
+  ret = gcry_kem_decap(algo, seckey, seckey_len, ciphertext, ciphertext_len,
+		       shared, shared_len, optional, optional_len);
+  unmark_secret_mem(optional, optional_len);
+  unmark_secret_mem(ciphertext, ciphertext_len);
+  unmark_secret_mem(seckey, seckey_len);
+  return ret;
+}
+
 /*
  * The input line is like:
  *
@@ -215,7 +249,7 @@ one_encap_test (int testno, int algo,
       goto leave;
     }
 
-  err = gcry_kem_encap (algo, pk, pk_len, ct_computed, ct_len,
+  err = test_kem_encap (algo, pk, pk_len, ct_computed, ct_len,
                         ss_computed, ss_len, coins, coins_len);
   if (err)
     fail ("gcry_kem_encap failed for test %d: %s", testno, gpg_strerror (err));
@@ -290,7 +324,7 @@ one_decap_test (int testno, int algo,
       goto leave;
     }
 
-  err = gcry_kem_decap (algo, sk, sk_len, ct, ct_len,
+  err = test_kem_decap (algo, sk, sk_len, ct, ct_len,
                         ss_computed, ss_len, NULL, 0);
   if (err)
     fail ("gcry_kem_decap failed for test %d: %s", testno, gpg_strerror (err));

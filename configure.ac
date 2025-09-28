@@ -840,6 +840,7 @@ AC_SEARCH_LIBS(setsockopt, [nsl])
 ##################################
 
 AC_CHECK_HEADERS(unistd.h sys/auxv.h sys/random.h sys/sysctl.h)
+AC_CHECK_HEADERS(valgrind/memcheck.h)
 
 
 ##########################################

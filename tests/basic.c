@@ -75,6 +75,96 @@ static int in_fips_mode;
 #define MAX_DATA_LEN 1040
 
 
+static gcry_error_t
+test_md_setkey (gcry_md_hd_t hd, const void *key, size_t keylen)
+{
+  gcry_error_t ret;
+  mark_secret_mem(key, keylen);
+  ret = gcry_md_setkey(hd, key, keylen);
+  unmark_secret_mem(key, keylen);
+  return ret;
+}
+
+static void
+test_md_write (gcry_md_hd_t hd, const void *key, size_t keylen)
+{
+  mark_secret_mem(key, keylen);
+  gcry_md_write(hd, key, keylen);
+  unmark_secret_mem(key, keylen);
+}
+
+static gcry_error_t
+test_cipher_setkey (gcry_cipher_hd_t hd, const void *key, size_t keylen)
+{
+  gcry_error_t ret;
+  //mark_secret_mem(key, keylen);
+  ret = gcry_cipher_setkey(hd, key, keylen);
+  //unmark_secret_mem(key, keylen);
+  return ret;
+}
+
+static gcry_error_t
+test_cipher_setiv (gcry_cipher_hd_t hd, const void *iv, size_t ivlen)
+{
+  gcry_error_t ret;
+  mark_secret_mem(iv, ivlen);
+  ret = gcry_cipher_setiv(hd, iv, ivlen);
+  unmark_secret_mem(iv, ivlen);
+  return ret;
+}
+
+static gcry_error_t
+test_cipher_setctr (gcry_cipher_hd_t hd, const void *iv, size_t ivlen)
+{
+  gcry_error_t ret;
+  mark_secret_mem(iv, ivlen);
+  ret = gcry_cipher_setctr(hd, iv, ivlen);
+  unmark_secret_mem(iv, ivlen);
+  return ret;
+}
+
+static gcry_error_t
+test_cipher_authenticate (gcry_cipher_hd_t hd, const void *iv, size_t ivlen)
+{
+  gcry_error_t ret;
+  mark_secret_mem(iv, ivlen);
+  ret = gcry_cipher_authenticate(hd, iv, ivlen);
+  unmark_secret_mem(iv, ivlen);
+  return ret;
+}
+
+static gcry_error_t
+test_cipher_checktag (gcry_cipher_hd_t hd, const void *iv, size_t ivlen)
+{
+  gcry_error_t ret;
+  mark_secret_mem(iv, ivlen);
+  ret = gcry_cipher_checktag(hd, iv, ivlen);
+  unmark_secret_mem(iv, ivlen);
+  return ret;
+}
+
+static gcry_error_t
+test_cipher_encrypt (gcry_cipher_hd_t hd, void *out, size_t outsize,
+		     const void *in, size_t inlen)
+{
+  gcry_error_t ret;
+  mark_secret_mem(in, inlen);
+  ret = gcry_cipher_encrypt(hd, out, outsize, in, inlen);
+  unmark_secret_mem(in, inlen);
+  return ret;
+}
+
+static gcry_error_t
+test_cipher_decrypt (gcry_cipher_hd_t hd, void *out, size_t outsize,
+		     const void *in, size_t inlen)
+{
+  gcry_error_t ret;
+  mark_secret_mem(in, inlen);
+  ret = gcry_cipher_decrypt(hd, out, outsize, in, inlen);
+  unmark_secret_mem(in, inlen);
+  return ret;
+}
+
 static void
 mismatch (const void *expected, size_t expectedlen,
           const void *computed, size_t computedlen)
@@ -532,19 +622,19 @@ check_cbc_mac_cipher (void)
 	  return;
 	}
 
-      err = gcry_cipher_setkey (hd, tv[i].key, keylen);
+      err = test_cipher_setkey (hd, tv[i].key, keylen);
       if (err)
 	{
-	  fail ("cbc-mac algo %d, gcry_cipher_setkey failed: %s\n",
+	  fail ("cbc-mac algo %d, test_cipher_setkey failed: %s\n",
 		tv[i].algo, gpg_strerror (err));
 	  gcry_cipher_close (hd);
 	  return;
 	}
 
-      err = gcry_cipher_setiv (hd, NULL, 0);
+      err = test_cipher_setiv (hd, NULL, 0);
       if (err)
 	{
-	  fail ("cbc-mac algo %d, gcry_cipher_setiv failed: %s\n",
+	  fail ("cbc-mac algo %d, test_cipher_setiv failed: %s\n",
 		tv[i].algo, gpg_strerror (err));
 	  gcry_cipher_close (hd);
 	  return;
@@ -554,7 +644,7 @@ check_cbc_mac_cipher (void)
 	fprintf (stderr, "    checking CBC MAC for %s [%i]\n",
 		 gcry_cipher_algo_name (tv[i].algo),
 		 tv[i].algo);
-      err = gcry_cipher_encrypt (hd,
+      err = test_cipher_encrypt (hd,
 				 out, blklen,
 				 tv[i].plaintext,
 				 tv[i].plaintextlen ?
@@ -562,7 +652,7 @@ check_cbc_mac_cipher (void)
 				 strlen ((char*)tv[i].plaintext));
       if (err)
 	{
-	  fail ("cbc-mac algo %d, gcry_cipher_encrypt failed: %s\n",
+	  fail ("cbc-mac algo %d, test_cipher_encrypt failed: %s\n",
 		tv[i].algo, gpg_strerror (err));
 	  gcry_cipher_close (hd);
 	  return;
@@ -637,10 +727,10 @@ check_aes128_cbc_cts_cipher (void)
       return;
     }
 
-  err = gcry_cipher_setkey (hd, key, 128 / 8);
+  err = test_cipher_setkey (hd, key, 128 / 8);
   if (err)
     {
-      fail ("aes-cbc-cts, gcry_cipher_setkey failed: %s\n",
+      fail ("aes-cbc-cts, test_cipher_setkey failed: %s\n",
 	    gpg_strerror (err));
       gcry_cipher_close (hd);
       return;
@@ -648,10 +738,10 @@ check_aes128_cbc_cts_cipher (void)
 
   for (i = 0; i < sizeof (tv) / sizeof (tv[0]); i++)
     {
-      err = gcry_cipher_setiv (hd, NULL, 0);
+      err = test_cipher_setiv (hd, NULL, 0);
       if (err)
 	{
-	  fail ("aes-cbc-cts, gcry_cipher_setiv failed: %s\n",
+	  fail ("aes-cbc-cts, test_cipher_setiv failed: %s\n",
 		gpg_strerror (err));
 	  gcry_cipher_close (hd);
 	  return;
@@ -659,11 +749,11 @@ check_aes128_cbc_cts_cipher (void)
 
       if (verbose)
 	fprintf (stderr, "    checking encryption for length %i\n", tv[i].inlen);
-      err = gcry_cipher_encrypt (hd, out, MAX_DATA_LEN,
+      err = test_cipher_encrypt (hd, out, MAX_DATA_LEN,
 				 plaintext, tv[i].inlen);
       if (err)
 	{
-	  fail ("aes-cbc-cts, gcry_cipher_encrypt failed: %s\n",
+	  fail ("aes-cbc-cts, test_cipher_encrypt failed: %s\n",
 		gpg_strerror (err));
 	  gcry_cipher_close (hd);
 	  return;
@@ -672,20 +762,20 @@ check_aes128_cbc_cts_cipher (void)
       if (memcmp (tv[i].out, out, tv[i].inlen))
 	fail ("aes-cbc-cts, encrypt mismatch entry %d\n", i);
 
-      err = gcry_cipher_setiv (hd, NULL, 0);
+      err = test_cipher_setiv (hd, NULL, 0);
       if (err)
 	{
-	  fail ("aes-cbc-cts, gcry_cipher_setiv failed: %s\n",
+	  fail ("aes-cbc-cts, test_cipher_setiv failed: %s\n",
 		gpg_strerror (err));
 	  gcry_cipher_close (hd);
 	  return;
 	}
       if (verbose)
 	fprintf (stderr, "    checking decryption for length %i\n", tv[i].inlen);
-      err = gcry_cipher_decrypt (hd, out, tv[i].inlen, NULL, 0);
+      err = test_cipher_decrypt (hd, out, tv[i].inlen, NULL, 0);
       if (err)
 	{
-	  fail ("aes-cbc-cts, gcry_cipher_decrypt failed: %s\n",
+	  fail ("aes-cbc-cts, test_cipher_decrypt failed: %s\n",
 		gpg_strerror (err));
 	  gcry_cipher_close (hd);
 	  return;
@@ -1274,15 +1364,15 @@ check_ecb_cipher (void)
 		}
 	    }
 
-	  err = gcry_cipher_setkey (hde, tv[i].key, keylen);
+	  err = test_cipher_setkey (hde, tv[i].key, keylen);
 	  if (!err || (gcry_err_code(err) == GPG_ERR_WEAK_KEY
 	               && tv[i].is_weak_key == 2))
-	    err = gcry_cipher_setkey (hdd, tv[i].key, keylen);
+	    err = test_cipher_setkey (hdd, tv[i].key, keylen);
 	  if (tv[i].is_weak_key == 1)
 	    {
 	      if (gcry_err_code(err) != GPG_ERR_WEAK_KEY)
 		{
-		  fail ("ecb-algo:%d-tv:%d-data:%d, expected gcry_cipher_setkey to fail, but got: %s\n",
+		  fail ("ecb-algo:%d-tv:%d-data:%d, expected test_cipher_setkey to fail, but got: %s\n",
 			algo, i, j, gpg_strerror (err));
 		  gcry_cipher_close (hde);
 		  gcry_cipher_close (hdd);
@@ -1297,7 +1387,7 @@ check_ecb_cipher (void)
 	    {
 	      if (gcry_err_code(err) != GPG_ERR_WEAK_KEY)
 		{
-		  fail ("ecb-algo:%d-tv:%d-data:%d, expected gcry_cipher_setkey to fail, but got: %s\n",
+		  fail ("ecb-algo:%d-tv:%d-data:%d, expected test_cipher_setkey to fail, but got: %s\n",
 			algo, i, j, gpg_strerror (err));
 		  gcry_cipher_close (hde);
 		  gcry_cipher_close (hdd);
@@ -1306,19 +1396,19 @@ check_ecb_cipher (void)
 	    }
 	  else if (err)
 	    {
-	      fail ("ecb-algo:%d-tv:%d-data:%d, gcry_cipher_setkey failed: %s\n",
+	      fail ("ecb-algo:%d-tv:%d-data:%d, test_cipher_setkey failed: %s\n",
 		    algo, i, j, gpg_strerror (err));
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
 	      return;
 	    }
 
-	  err = gcry_cipher_encrypt (hde, out, MAX_DATA_LEN,
+	  err = test_cipher_encrypt (hde, out, MAX_DATA_LEN,
 				     tv[i].data[j].plaintext,
 				     tv[i].data[j].inlen);
 	  if (err)
 	    {
-	      fail ("ecb-algo:%d-tv:%d-data:%d, gcry_cipher_encrypt failed: %s\n",
+	      fail ("ecb-algo:%d-tv:%d-data:%d, test_cipher_encrypt failed: %s\n",
 		    algo, i, j, gpg_strerror (err));
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
@@ -1331,10 +1421,10 @@ check_ecb_cipher (void)
 		    algo, i, j);
 	    }
 
-	  err = gcry_cipher_decrypt (hdd, out, tv[i].data[j].inlen, NULL, 0);
+	  err = test_cipher_decrypt (hdd, out, tv[i].data[j].inlen, NULL, 0);
 	  if (err)
 	    {
-	      fail ("ecb-algo:%d-tv:%d-data:%d, gcry_cipher_decrypt failed: %s\n",
+	      fail ("ecb-algo:%d-tv:%d-data:%d, test_cipher_decrypt failed: %s\n",
 		    algo, i, j, gpg_strerror (err));
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
@@ -2596,12 +2686,12 @@ check_ctr_cipher (void)
 	  return;
 	}
 
-      err = gcry_cipher_setkey (hde, tv[i].key, keylen);
+      err = test_cipher_setkey (hde, tv[i].key, keylen);
       if (!err)
-	err = gcry_cipher_setkey (hdd, tv[i].key, keylen);
+	err = test_cipher_setkey (hdd, tv[i].key, keylen);
       if (err)
 	{
-	  fail ("aes-ctr, gcry_cipher_setkey failed: %s\n",
+	  fail ("aes-ctr, test_cipher_setkey failed: %s\n",
 		gpg_strerror (err));
 	  gcry_cipher_close (hde);
 	  gcry_cipher_close (hdd);
@@ -2615,12 +2705,12 @@ check_ctr_cipher (void)
 	  return;
 	}
 
-      err = gcry_cipher_setctr (hde, tv[i].ctr, blklen);
+      err = test_cipher_setctr (hde, tv[i].ctr, blklen);
       if (!err)
-	err = gcry_cipher_setctr (hdd, tv[i].ctr, blklen);
+	err = test_cipher_setctr (hdd, tv[i].ctr, blklen);
       if (err)
 	{
-	  fail ("aes-ctr, gcry_cipher_setctr failed: %s\n",
+	  fail ("aes-ctr, test_cipher_setctr failed: %s\n",
 		gpg_strerror (err));
 	  gcry_cipher_close (hde);
 	  gcry_cipher_close (hdd);
@@ -2644,14 +2734,14 @@ check_ctr_cipher (void)
 		 tv[i].algo);
       for (j = 0; tv[i].data[j].inlen; j++)
 	{
-	  err = gcry_cipher_encrypt (hde, out, sizeof(out),
+	  err = test_cipher_encrypt (hde, out, sizeof(out),
 				     tv[i].data[j].plaintext,
 				     tv[i].data[j].inlen == -1 ?
 				     strlen ((char*)tv[i].data[j].plaintext) :
 				     tv[i].data[j].inlen);
 	  if (err)
 	    {
-	      fail ("aes-ctr, gcry_cipher_encrypt (%d, %d) failed: %s\n",
+	      fail ("aes-ctr, test_cipher_encrypt (%d, %d) failed: %s\n",
 		    i, j, gpg_strerror (err));
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
@@ -2665,10 +2755,10 @@ check_ctr_cipher (void)
                         out, tv[i].data[j].inlen);
             }
 
-	  err = gcry_cipher_decrypt (hdd, out, tv[i].data[j].inlen, NULL, 0);
+	  err = test_cipher_decrypt (hdd, out, tv[i].data[j].inlen, NULL, 0);
 	  if (err)
 	    {
-	      fail ("aes-ctr, gcry_cipher_decrypt (%d, %d) failed: %s\n",
+	      fail ("aes-ctr, test_cipher_decrypt (%d, %d) failed: %s\n",
 		    i, j, gpg_strerror (err));
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
@@ -2686,48 +2776,48 @@ check_ctr_cipher (void)
 
       /* Now check that we get valid return codes back for good and
          bad inputs.  */
-      err = gcry_cipher_encrypt (hde, out, sizeof(out),
+      err = test_cipher_encrypt (hde, out, sizeof(out),
                                  "1234567890123456", 16);
       if (err)
         fail ("aes-ctr, encryption failed for valid input");
 
-      err = gcry_cipher_encrypt (hde, out, 15,
+      err = test_cipher_encrypt (hde, out, 15,
                                  "1234567890123456", 16);
       if (gpg_err_code (err) != GPG_ERR_BUFFER_TOO_SHORT)
         fail ("aes-ctr, too short output buffer returned wrong error: %s\n",
               gpg_strerror (err));
 
-      err = gcry_cipher_encrypt (hde, out, 0,
+      err = test_cipher_encrypt (hde, out, 0,
                                  "1234567890123456", 16);
       if (gpg_err_code (err) != GPG_ERR_BUFFER_TOO_SHORT)
         fail ("aes-ctr, 0 length output buffer returned wrong error: %s\n",
               gpg_strerror (err));
 
-      err = gcry_cipher_encrypt (hde, out, 16,
+      err = test_cipher_encrypt (hde, out, 16,
                                  "1234567890123456", 16);
       if (err)
         fail ("aes-ctr, correct length output buffer returned error: %s\n",
               gpg_strerror (err));
 
       /* Again, now for decryption.  */
-      err = gcry_cipher_decrypt (hde, out, sizeof(out),
+      err = test_cipher_decrypt (hde, out, sizeof(out),
                                  "1234567890123456", 16);
       if (err)
         fail ("aes-ctr, decryption failed for valid input");
 
-      err = gcry_cipher_decrypt (hde, out, 15,
+      err = test_cipher_decrypt (hde, out, 15,
                                  "1234567890123456", 16);
       if (gpg_err_code (err) != GPG_ERR_BUFFER_TOO_SHORT)
         fail ("aes-ctr, too short output buffer returned wrong error: %s\n",
               gpg_strerror (err));
 
-      err = gcry_cipher_decrypt (hde, out, 0,
+      err = test_cipher_decrypt (hde, out, 0,
                                  "1234567890123456", 16);
       if (gpg_err_code (err) != GPG_ERR_BUFFER_TOO_SHORT)
         fail ("aes-ctr, 0 length output buffer returned wrong error: %s\n",
               gpg_strerror (err));
 
-      err = gcry_cipher_decrypt (hde, out, 16,
+      err = test_cipher_decrypt (hde, out, 16,
                                  "1234567890123456", 16);
       if (err)
         fail ("aes-ctr, correct length output buffer returned error: %s\n",
@@ -3196,12 +3286,12 @@ check_cfb_cipher (void)
           return;
         }
 
-      err = gcry_cipher_setkey (hde, tv[i].key, keylen);
+      err = test_cipher_setkey (hde, tv[i].key, keylen);
       if (!err)
-        err = gcry_cipher_setkey (hdd, tv[i].key, keylen);
+        err = test_cipher_setkey (hdd, tv[i].key, keylen);
       if (err)
         {
-          fail ("aes-cfb, gcry_cipher_setkey failed: %s\n",
+          fail ("aes-cfb, test_cipher_setkey failed: %s\n",
                 gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -3215,12 +3305,12 @@ check_cfb_cipher (void)
           return;
         }
 
-      err = gcry_cipher_setiv (hde, tv[i].iv, blklen);
+      err = test_cipher_setiv (hde, tv[i].iv, blklen);
       if (!err)
-        err = gcry_cipher_setiv (hdd, tv[i].iv, blklen);
+        err = test_cipher_setiv (hdd, tv[i].iv, blklen);
       if (err)
         {
-          fail ("aes-cfb, gcry_cipher_setiv failed: %s\n",
+          fail ("aes-cfb, test_cipher_setiv failed: %s\n",
                 gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -3229,12 +3319,12 @@ check_cfb_cipher (void)
 
       for (j = 0; tv[i].data[j].inlen; j++)
         {
-          err = gcry_cipher_encrypt (hde, out, MAX_DATA_LEN,
+          err = test_cipher_encrypt (hde, out, MAX_DATA_LEN,
                                      tv[i].data[j].plaintext,
                                      tv[i].data[j].inlen);
           if (err)
             {
-              fail ("aes-cfb, gcry_cipher_encrypt (%d, %d) failed: %s\n",
+              fail ("aes-cfb, test_cipher_encrypt (%d, %d) failed: %s\n",
                     i, j, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -3244,10 +3334,10 @@ check_cfb_cipher (void)
           if (memcmp (tv[i].data[j].out, out, tv[i].data[j].inlen)) {
             fail ("aes-cfb, encrypt mismatch entry %d:%d\n", i, j);
 	  }
-          err = gcry_cipher_decrypt (hdd, out, tv[i].data[j].inlen, NULL, 0);
+          err = test_cipher_decrypt (hdd, out, tv[i].data[j].inlen, NULL, 0);
           if (err)
             {
-              fail ("aes-cfb, gcry_cipher_decrypt (%d, %d) failed: %s\n",
+              fail ("aes-cfb, test_cipher_decrypt (%d, %d) failed: %s\n",
                     i, j, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -3410,12 +3500,12 @@ check_ofb_cipher (void)
           return;
         }
 
-      err = gcry_cipher_setkey (hde, tv[i].key, keylen);
+      err = test_cipher_setkey (hde, tv[i].key, keylen);
       if (!err)
-        err = gcry_cipher_setkey (hdd, tv[i].key, keylen);
+        err = test_cipher_setkey (hdd, tv[i].key, keylen);
       if (err)
         {
-          fail ("aes-ofb, gcry_cipher_setkey failed: %s\n",
+          fail ("aes-ofb, test_cipher_setkey failed: %s\n",
                 gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -3429,12 +3519,12 @@ check_ofb_cipher (void)
           return;
         }
 
-      err = gcry_cipher_setiv (hde, tv[i].iv, blklen);
+      err = test_cipher_setiv (hde, tv[i].iv, blklen);
       if (!err)
-        err = gcry_cipher_setiv (hdd, tv[i].iv, blklen);
+        err = test_cipher_setiv (hdd, tv[i].iv, blklen);
       if (err)
         {
-          fail ("aes-ofb, gcry_cipher_setiv failed: %s\n",
+          fail ("aes-ofb, test_cipher_setiv failed: %s\n",
                 gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -3443,12 +3533,12 @@ check_ofb_cipher (void)
 
       for (j = 0; tv[i].data[j].inlen; j++)
         {
-          err = gcry_cipher_encrypt (hde, out, MAX_DATA_LEN,
+          err = test_cipher_encrypt (hde, out, MAX_DATA_LEN,
                                      tv[i].data[j].plaintext,
                                      tv[i].data[j].inlen);
           if (err)
             {
-              fail ("aes-ofb, gcry_cipher_encrypt (%d, %d) failed: %s\n",
+              fail ("aes-ofb, test_cipher_encrypt (%d, %d) failed: %s\n",
                     i, j, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -3458,10 +3548,10 @@ check_ofb_cipher (void)
           if (memcmp (tv[i].data[j].out, out, tv[i].data[j].inlen))
             fail ("aes-ofb, encrypt mismatch entry %d:%d\n", i, j);
 
-          err = gcry_cipher_decrypt (hdd, out, tv[i].data[j].inlen, NULL, 0);
+          err = test_cipher_decrypt (hdd, out, tv[i].data[j].inlen, NULL, 0);
           if (err)
             {
-              fail ("aes-ofb, gcry_cipher_decrypt (%d, %d) failed: %s\n",
+              fail ("aes-ofb, test_cipher_decrypt (%d, %d) failed: %s\n",
                     i, j, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -3485,12 +3575,12 @@ check_ofb_cipher (void)
 	}
 
       /* gcry_cipher_reset clears the IV */
-      err = gcry_cipher_setiv (hde, tv[i].iv, blklen);
+      err = test_cipher_setiv (hde, tv[i].iv, blklen);
       if (!err)
-        err = gcry_cipher_setiv (hdd, tv[i].iv, blklen);
+        err = test_cipher_setiv (hdd, tv[i].iv, blklen);
       if (err)
         {
-          fail ("aes-ofb, gcry_cipher_setiv failed: %s\n",
+          fail ("aes-ofb, test_cipher_setiv failed: %s\n",
                 gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -3503,12 +3593,12 @@ check_ofb_cipher (void)
 	  int byteNum;
 	  for (byteNum = 0; byteNum < tv[i].data[j].inlen; ++byteNum)
 	    {
-	      err = gcry_cipher_encrypt (hde, out+byteNum, 1,
+	      err = test_cipher_encrypt (hde, out+byteNum, 1,
 					 (tv[i].data[j].plaintext) + byteNum,
 					 1);
 	      if (err)
 		{
-		  fail ("aes-ofb, gcry_cipher_encrypt (%d, %d) failed: %s\n",
+		  fail ("aes-ofb, test_cipher_encrypt (%d, %d) failed: %s\n",
 			i, j, gpg_strerror (err));
 		  gcry_cipher_close (hde);
 		  gcry_cipher_close (hdd);
@@ -3521,10 +3611,10 @@ check_ofb_cipher (void)
 
 	  for (byteNum = 0; byteNum < tv[i].data[j].inlen; ++byteNum)
 	    {
-	      err = gcry_cipher_decrypt (hdd, out+byteNum, 1, NULL, 0);
+	      err = test_cipher_decrypt (hdd, out+byteNum, 1, NULL, 0);
 	      if (err)
 		{
-		  fail ("aes-ofb, gcry_cipher_decrypt (%d, %d) failed: %s\n",
+		  fail ("aes-ofb, test_cipher_decrypt (%d, %d) failed: %s\n",
 			i, j, gpg_strerror (err));
 		  gcry_cipher_close (hde);
 		  gcry_cipher_close (hdd);
@@ -4486,24 +4576,24 @@ _check_gcm_cipher (unsigned int step)
           return;
         }
 
-      err = gcry_cipher_setkey (hde, tv[i].key, keylen);
+      err = test_cipher_setkey (hde, tv[i].key, keylen);
       if (!err)
-        err = gcry_cipher_setkey (hdd, tv[i].key, keylen);
+        err = test_cipher_setkey (hdd, tv[i].key, keylen);
       if (err)
         {
-          fail ("aes-gcm, gcry_cipher_setkey failed: %s\n",
+          fail ("aes-gcm, test_cipher_setkey failed: %s\n",
                 gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
           return;
         }
 
-      err = gcry_cipher_setiv (hde, tv[i].iv, tv[i].ivlen);
+      err = test_cipher_setiv (hde, tv[i].iv, tv[i].ivlen);
       if (!err)
-        err = gcry_cipher_setiv (hdd, tv[i].iv, tv[i].ivlen);
+        err = test_cipher_setiv (hdd, tv[i].iv, tv[i].ivlen);
       if (err)
         {
-          fail ("aes-gcm, gcry_cipher_setiv failed: %s\n",
+          fail ("aes-gcm, test_cipher_setiv failed: %s\n",
                 gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -4533,19 +4623,19 @@ _check_gcm_cipher (unsigned int step)
         {
           poslen = (pos + step < tv[i].aadlen) ? step : tv[i].aadlen - pos;
 
-          err = gcry_cipher_authenticate(hde, tv[i].aad + pos, poslen);
+          err = test_cipher_authenticate(hde, tv[i].aad + pos, poslen);
           if (err)
             {
-              fail ("aes-gcm, gcry_cipher_authenticate (%d) (%lu:%d) failed: "
+              fail ("aes-gcm, test_cipher_authenticate (%d) (%lu:%d) failed: "
                     "%s\n", i, (unsigned long) pos, step, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
               return;
             }
-          err = gcry_cipher_authenticate(hdd, tv[i].aad + pos, poslen);
+          err = test_cipher_authenticate(hdd, tv[i].aad + pos, poslen);
           if (err)
             {
-              fail ("aes-gcm, de gcry_cipher_authenticate (%d) (%lu:%d) failed: "
+              fail ("aes-gcm, de test_cipher_authenticate (%d) (%lu:%d) failed: "
 	            "%s\n", i, (unsigned long) pos, step, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -4557,11 +4647,11 @@ _check_gcm_cipher (unsigned int step)
         {
           poslen = (pos + step < tv[i].inlen) ? step : tv[i].inlen - pos;
 
-          err = gcry_cipher_encrypt (hde, out + pos, poslen,
+          err = test_cipher_encrypt (hde, out + pos, poslen,
                                      tv[i].plaintext + pos, poslen);
           if (err)
             {
-              fail ("aes-gcm, gcry_cipher_encrypt (%d) (%lu:%d) failed: %s\n",
+              fail ("aes-gcm, test_cipher_encrypt (%d) (%lu:%d) failed: %s\n",
                     i, (unsigned long) pos, step, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -4576,10 +4666,10 @@ _check_gcm_cipher (unsigned int step)
         {
           poslen = (pos + step < tv[i].inlen) ? step : tv[i].inlen - pos;
 
-          err = gcry_cipher_decrypt (hdd, out + pos, poslen, NULL, 0);
+          err = test_cipher_decrypt (hdd, out + pos, poslen, NULL, 0);
           if (err)
             {
-              fail ("aes-gcm, gcry_cipher_decrypt (%d) (%lu:%d) failed: %s\n",
+              fail ("aes-gcm, test_cipher_decrypt (%d) (%lu:%d) failed: %s\n",
                     i, (unsigned long) pos, step, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -4608,10 +4698,10 @@ _check_gcm_cipher (unsigned int step)
       if (memcmp (tv[i].tag, out, taglen2))
         fail ("aes-gcm, encrypt tag mismatch entry %d\n", i);
 
-      err = gcry_cipher_checktag (hdd, out, taglen2);
+      err = test_cipher_checktag (hdd, out, taglen2);
       if (err)
         {
-          fail ("aes-gcm, gcry_cipher_checktag(%d) failed: %s\n",
+          fail ("aes-gcm, test_cipher_checktag(%d) failed: %s\n",
                 i, gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -4631,12 +4721,12 @@ _check_gcm_cipher (unsigned int step)
         }
 
       /* gcry_cipher_reset clears the IV */
-      err = gcry_cipher_setiv (hde, tv[i].iv, tv[i].ivlen);
+      err = test_cipher_setiv (hde, tv[i].iv, tv[i].ivlen);
       if (!err)
-        err = gcry_cipher_setiv (hdd, tv[i].iv, tv[i].ivlen);
+        err = test_cipher_setiv (hdd, tv[i].iv, tv[i].ivlen);
       if (err)
         {
-          fail ("aes-gcm, gcry_cipher_setiv failed: %s\n",
+          fail ("aes-gcm, test_cipher_setiv failed: %s\n",
                 gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -4646,19 +4736,19 @@ _check_gcm_cipher (unsigned int step)
       /* this time we authenticate, encrypt and decrypt one byte at a time */
       for (byteNum = 0; byteNum < tv[i].aadlen; ++byteNum)
         {
-          err = gcry_cipher_authenticate(hde, tv[i].aad + byteNum, 1);
+          err = test_cipher_authenticate(hde, tv[i].aad + byteNum, 1);
           if (err)
             {
-              fail ("aes-gcm, gcry_cipher_authenticate (%d) (byte-buf) failed: "
+              fail ("aes-gcm, test_cipher_authenticate (%d) (byte-buf) failed: "
                     "%s\n", i, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
               return;
             }
-          err = gcry_cipher_authenticate(hdd, tv[i].aad + byteNum, 1);
+          err = test_cipher_authenticate(hdd, tv[i].aad + byteNum, 1);
           if (err)
             {
-              fail ("aes-gcm, de gcry_cipher_authenticate (%d) (byte-buf) "
+              fail ("aes-gcm, de test_cipher_authenticate (%d) (byte-buf) "
 	            "failed: %s\n", i, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -4668,12 +4758,12 @@ _check_gcm_cipher (unsigned int step)
 
       for (byteNum = 0; byteNum < tv[i].inlen; ++byteNum)
         {
-          err = gcry_cipher_encrypt (hde, out+byteNum, 1,
+          err = test_cipher_encrypt (hde, out+byteNum, 1,
                                      (tv[i].plaintext) + byteNum,
                                      1);
           if (err)
             {
-              fail ("aes-gcm, gcry_cipher_encrypt (%d) (byte-buf) failed: %s\n",
+              fail ("aes-gcm, test_cipher_encrypt (%d) (byte-buf) failed: %s\n",
                     i,  gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -4707,10 +4797,10 @@ _check_gcm_cipher (unsigned int step)
 
       for (byteNum = 0; byteNum < tv[i].inlen; ++byteNum)
         {
-          err = gcry_cipher_decrypt (hdd, out+byteNum, 1, NULL, 0);
+          err = test_cipher_decrypt (hdd, out+byteNum, 1, NULL, 0);
           if (err)
             {
-              fail ("aes-gcm, gcry_cipher_decrypt (%d) (byte-buf) failed: %s\n",
+              fail ("aes-gcm, test_cipher_decrypt (%d) (byte-buf) failed: %s\n",
                     i, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -4721,29 +4811,29 @@ _check_gcm_cipher (unsigned int step)
       if (memcmp (tv[i].plaintext, out, tv[i].inlen))
         fail ("aes-gcm, decrypt mismatch entry %d\n", i);
 
-      err = gcry_cipher_checktag (hdd, tag, taglen2);
+      err = test_cipher_checktag (hdd, tag, taglen2);
       if (err)
         {
-          fail ("aes-gcm, gcry_cipher_checktag(%d) (byte-buf) failed: %s\n",
+          fail ("aes-gcm, test_cipher_checktag(%d) (byte-buf) failed: %s\n",
                 i, gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
           return;
         }
 
-      err = gcry_cipher_checktag (hdd, tag, 1);
+      err = test_cipher_checktag (hdd, tag, 1);
       if (!err)
         {
-          fail ("aes-gcm, gcry_cipher_checktag(%d) did not fail for invalid "
+          fail ("aes-gcm, test_cipher_checktag(%d) did not fail for invalid "
 	        " tag length of '%d'\n", i, 1);
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
           return;
         }
-      err = gcry_cipher_checktag (hdd, tag, 17);
+      err = test_cipher_checktag (hdd, tag, 17);
       if (!err)
         {
-          fail ("aes-gcm, gcry_cipher_checktag(%d) did not fail for invalid "
+          fail ("aes-gcm, test_cipher_checktag(%d) did not fail for invalid "
 	        " tag length of '%d'\n", i, 17);
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -5024,24 +5114,24 @@ _check_eax_cipher (unsigned int step)
           return;
         }
 
-      err = gcry_cipher_setkey (hde, tv[i].key, keylen);
+      err = test_cipher_setkey (hde, tv[i].key, keylen);
       if (!err)
-        err = gcry_cipher_setkey (hdd, tv[i].key, keylen);
+        err = test_cipher_setkey (hdd, tv[i].key, keylen);
       if (err)
         {
-          fail ("aes-eax, gcry_cipher_setkey failed: %s\n",
+          fail ("aes-eax, test_cipher_setkey failed: %s\n",
                 gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
           return;
         }
 
-      err = gcry_cipher_setiv (hde, tv[i].nonce, tv[i].noncelen);
+      err = test_cipher_setiv (hde, tv[i].nonce, tv[i].noncelen);
       if (!err)
-        err = gcry_cipher_setiv (hdd, tv[i].nonce, tv[i].noncelen);
+        err = test_cipher_setiv (hdd, tv[i].nonce, tv[i].noncelen);
       if (err)
         {
-          fail ("aes-eax, gcry_cipher_setiv failed: %s\n",
+          fail ("aes-eax, test_cipher_setiv failed: %s\n",
                 gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -5072,19 +5162,19 @@ _check_eax_cipher (unsigned int step)
           poslen = (pos + step < tv[i].headerlen) ?
                     step : tv[i].headerlen - pos;
 
-          err = gcry_cipher_authenticate(hde, tv[i].header + pos, poslen);
+          err = test_cipher_authenticate(hde, tv[i].header + pos, poslen);
           if (err)
             {
-              fail ("aes-eax, gcry_cipher_authenticate (%d) (%lu:%d) failed: "
+              fail ("aes-eax, test_cipher_authenticate (%d) (%lu:%d) failed: "
                     "%s\n", i, (unsigned long) pos, step, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
               return;
             }
-          err = gcry_cipher_authenticate(hdd, tv[i].header + pos, poslen);
+          err = test_cipher_authenticate(hdd, tv[i].header + pos, poslen);
           if (err)
             {
-              fail ("aes-eax, de gcry_cipher_authenticate (%d) (%lu:%d) failed: "
+              fail ("aes-eax, de test_cipher_authenticate (%d) (%lu:%d) failed: "
 	            "%s\n", i, (unsigned long) pos, step, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -5096,11 +5186,11 @@ _check_eax_cipher (unsigned int step)
         {
           poslen = (pos + step < tv[i].inlen) ? step : tv[i].inlen - pos;
 
-          err = gcry_cipher_encrypt (hde, out + pos, poslen,
+          err = test_cipher_encrypt (hde, out + pos, poslen,
                                      tv[i].plaintext + pos, poslen);
           if (err)
             {
-              fail ("aes-eax, gcry_cipher_encrypt (%d) (%lu:%d) failed: %s\n",
+              fail ("aes-eax, test_cipher_encrypt (%d) (%lu:%d) failed: %s\n",
                     i, (unsigned long) pos, step, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -5115,10 +5205,10 @@ _check_eax_cipher (unsigned int step)
         {
           poslen = (pos + step < tv[i].inlen) ? step : tv[i].inlen - pos;
 
-          err = gcry_cipher_decrypt (hdd, out + pos, poslen, NULL, 0);
+          err = test_cipher_decrypt (hdd, out + pos, poslen, NULL, 0);
           if (err)
             {
-              fail ("aes-eax, gcry_cipher_decrypt (%d) (%lu:%d) failed: %s\n",
+              fail ("aes-eax, test_cipher_decrypt (%d) (%lu:%d) failed: %s\n",
                     i, (unsigned long) pos, step, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -5147,13 +5237,13 @@ _check_eax_cipher (unsigned int step)
       if ((memcmp (tv[i].tag, out, taglen2) != 0) ^ tv[i].should_fail)
         fail ("aes-eax, encrypt tag mismatch entry %d\n", i);
 
-      err = gcry_cipher_checktag (hdd, tv[i].tag, taglen2);
+      err = test_cipher_checktag (hdd, tv[i].tag, taglen2);
       if (err)
         {
           if (tv[i].should_fail)
             goto next_tv;
 
-          fail ("aes-eax, gcry_cipher_checktag(%d) failed: %s\n",
+          fail ("aes-eax, test_cipher_checktag(%d) failed: %s\n",
                 i, gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -5173,12 +5263,12 @@ _check_eax_cipher (unsigned int step)
         }
 
       /* gcry_cipher_reset clears the IV */
-      err = gcry_cipher_setiv (hde, tv[i].nonce, tv[i].noncelen);
+      err = test_cipher_setiv (hde, tv[i].nonce, tv[i].noncelen);
       if (!err)
-        err = gcry_cipher_setiv (hdd, tv[i].nonce, tv[i].noncelen);
+        err = test_cipher_setiv (hdd, tv[i].nonce, tv[i].noncelen);
       if (err)
         {
-          fail ("aes-eax, gcry_cipher_setiv failed: %s\n",
+          fail ("aes-eax, test_cipher_setiv failed: %s\n",
                 gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -5188,19 +5278,19 @@ _check_eax_cipher (unsigned int step)
       /* this time we authenticate, encrypt and decrypt one byte at a time */
       for (byteNum = 0; byteNum < tv[i].headerlen; ++byteNum)
         {
-          err = gcry_cipher_authenticate(hde, tv[i].header + byteNum, 1);
+          err = test_cipher_authenticate(hde, tv[i].header + byteNum, 1);
           if (err)
             {
-              fail ("aes-eax, gcry_cipher_authenticate (%d) (byte-buf) failed: "
+              fail ("aes-eax, test_cipher_authenticate (%d) (byte-buf) failed: "
                     "%s\n", i, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
               return;
             }
-          err = gcry_cipher_authenticate(hdd, tv[i].header + byteNum, 1);
+          err = test_cipher_authenticate(hdd, tv[i].header + byteNum, 1);
           if (err)
             {
-              fail ("aes-eax, de gcry_cipher_authenticate (%d) (byte-buf) "
+              fail ("aes-eax, de test_cipher_authenticate (%d) (byte-buf) "
 	            "failed: %s\n", i, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -5210,12 +5300,12 @@ _check_eax_cipher (unsigned int step)
 
       for (byteNum = 0; byteNum < tv[i].inlen; ++byteNum)
         {
-          err = gcry_cipher_encrypt (hde, out+byteNum, 1,
+          err = test_cipher_encrypt (hde, out+byteNum, 1,
                                      (tv[i].plaintext) + byteNum,
                                      1);
           if (err)
             {
-              fail ("aes-eax, gcry_cipher_encrypt (%d) (byte-buf) failed: %s\n",
+              fail ("aes-eax, test_cipher_encrypt (%d) (byte-buf) failed: %s\n",
                     i,  gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -5249,10 +5339,10 @@ _check_eax_cipher (unsigned int step)
 
       for (byteNum = 0; byteNum < tv[i].inlen; ++byteNum)
         {
-          err = gcry_cipher_decrypt (hdd, out+byteNum, 1, NULL, 0);
+          err = test_cipher_decrypt (hdd, out+byteNum, 1, NULL, 0);
           if (err)
             {
-              fail ("aes-eax, gcry_cipher_decrypt (%d) (byte-buf) failed: %s\n",
+              fail ("aes-eax, test_cipher_decrypt (%d) (byte-buf) failed: %s\n",
                     i, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -5263,23 +5353,23 @@ _check_eax_cipher (unsigned int step)
       if (memcmp (tv[i].plaintext, out, tv[i].inlen))
         fail ("aes-eax, decrypt mismatch entry %d\n", i);
 
-      err = gcry_cipher_checktag (hdd, tv[i].tag, taglen2);
+      err = test_cipher_checktag (hdd, tv[i].tag, taglen2);
       if (err)
         {
           if (tv[i].should_fail)
             goto next_tv;
 
-          fail ("aes-eax, gcry_cipher_checktag(%d) (byte-buf) failed: %s\n",
+          fail ("aes-eax, test_cipher_checktag(%d) (byte-buf) failed: %s\n",
                 i, gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
           return;
         }
 
-      err = gcry_cipher_checktag (hdd, tag, 17);
+      err = test_cipher_checktag (hdd, tag, 17);
       if (!err)
         {
-          fail ("aes-eax, gcry_cipher_checktag(%d) did not fail for invalid "
+          fail ("aes-eax, test_cipher_checktag(%d) did not fail for invalid "
 	        " tag length of '%d'\n", i, 17);
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -5545,12 +5635,12 @@ check_siv_cipher (void)
 	  return;
 	}
 
-      err = gcry_cipher_setkey (hde, tv[i].key, keylen);
+      err = test_cipher_setkey (hde, tv[i].key, keylen);
       if (!err)
-	err = gcry_cipher_setkey (hdd, tv[i].key, keylen);
+	err = test_cipher_setkey (hdd, tv[i].key, keylen);
       if (err)
 	{
-	  fail ("aes-siv, gcry_cipher_setkey failed: %s\n",
+	  fail ("aes-siv, test_cipher_setkey failed: %s\n",
 		gpg_strerror (err));
 	  gcry_cipher_close (hde);
 	  gcry_cipher_close (hdd);
@@ -5559,12 +5649,12 @@ check_siv_cipher (void)
 
       if (tv[i].ad1len >= 0)
 	{
-	  err = gcry_cipher_authenticate (hde, tv[i].ad1, tv[i].ad1len);
+	  err = test_cipher_authenticate (hde, tv[i].ad1, tv[i].ad1len);
 	  if (!err)
-	    err = gcry_cipher_authenticate (hdd, tv[i].ad1, tv[i].ad1len);
+	    err = test_cipher_authenticate (hdd, tv[i].ad1, tv[i].ad1len);
 	  if (err)
 	    {
-	      fail ("aes-siv, gcry_cipher_authenticate failed: %s\n",
+	      fail ("aes-siv, test_cipher_authenticate failed: %s\n",
 		    gpg_strerror (err));
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
@@ -5574,12 +5664,12 @@ check_siv_cipher (void)
 
       if (tv[i].ad2len >= 0)
 	{
-	  err = gcry_cipher_authenticate (hde, tv[i].ad2, tv[i].ad2len);
+	  err = test_cipher_authenticate (hde, tv[i].ad2, tv[i].ad2len);
 	  if (!err)
-	    err = gcry_cipher_authenticate (hdd, tv[i].ad2, tv[i].ad2len);
+	    err = test_cipher_authenticate (hdd, tv[i].ad2, tv[i].ad2len);
 	  if (err)
 	    {
-	      fail ("aes-siv, gcry_cipher_authenticate failed: %s\n",
+	      fail ("aes-siv, test_cipher_authenticate failed: %s\n",
 		    gpg_strerror (err));
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
@@ -5589,12 +5679,12 @@ check_siv_cipher (void)
 
       if (tv[i].noncelen >= 0)
 	{
-	  err = gcry_cipher_setiv (hde, tv[i].nonce, tv[i].noncelen);
+	  err = test_cipher_setiv (hde, tv[i].nonce, tv[i].noncelen);
 	  if (!err)
-	    err = gcry_cipher_setiv (hdd, tv[i].nonce, tv[i].noncelen);
+	    err = test_cipher_setiv (hdd, tv[i].nonce, tv[i].noncelen);
 	  if (err)
 	    {
-	      fail ("aes-siv, gcry_cipher_setiv failed: %s\n",
+	      fail ("aes-siv, test_cipher_setiv failed: %s\n",
 		    gpg_strerror (err));
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
@@ -5602,10 +5692,10 @@ check_siv_cipher (void)
 	    }
 
 	  /* Further AD not allowed after setting nonce. */
-	  err = gcry_cipher_authenticate (hde, tv[i].nonce, tv[i].noncelen);
+	  err = test_cipher_authenticate (hde, tv[i].nonce, tv[i].noncelen);
 	  if (!err)
 	    {
-	      fail ("aes-siv, gcry_cipher_authenticate after setiv did not fail\n");
+	      fail ("aes-siv, test_cipher_authenticate after setiv did not fail\n");
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
 	      return;
@@ -5633,11 +5723,11 @@ check_siv_cipher (void)
 
       if (tv[i].inlen)
 	{
-	  err = gcry_cipher_encrypt (hde, out, tv[i].inlen,
+	  err = test_cipher_encrypt (hde, out, tv[i].inlen,
 				     tv[i].plaintext, tv[i].inlen);
 	  if (err)
 	    {
-	      fail ("aes-siv, gcry_cipher_encrypt (%d) failed: %s\n",
+	      fail ("aes-siv, test_cipher_encrypt (%d) failed: %s\n",
 		    i, gpg_strerror (err));
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
@@ -5676,10 +5766,10 @@ check_siv_cipher (void)
 	      return;
 	    }
 
-	  err = gcry_cipher_decrypt (hdd, out, tv[i].inlen, NULL, 0);
+	  err = test_cipher_decrypt (hdd, out, tv[i].inlen, NULL, 0);
 	  if (err)
 	    {
-	      fail ("aes-siv, gcry_cipher_decrypt (%d) failed: %s\n",
+	      fail ("aes-siv, test_cipher_decrypt (%d) failed: %s\n",
 		    i, gpg_strerror (err));
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
@@ -5689,10 +5779,10 @@ check_siv_cipher (void)
 	  if (memcmp (tv[i].plaintext, out, tv[i].inlen))
 	    fail ("aes-siv, decrypt mismatch entry %d\n", i);
 
-	  err = gcry_cipher_checktag (hdd, tag, taglen2);
+	  err = test_cipher_checktag (hdd, tag, taglen2);
 	  if (err)
 	    {
-	      fail ("aes-siv, gcry_cipher_checktag (%d) failed: %s\n",
+	      fail ("aes-siv, test_cipher_checktag (%d) failed: %s\n",
 		    i, gpg_strerror (err));
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
@@ -5717,10 +5807,10 @@ check_siv_cipher (void)
 	      fail ("aes-siv, tag mismatch entry %d\n", i);
 	    }
 
-	  err = gcry_cipher_checktag (hdd, tv[i].tag, taglen2);
+	  err = test_cipher_checktag (hdd, tv[i].tag, taglen2);
 	  if (err)
 	    {
-	      fail ("aes-siv, gcry_cipher_checktag (%d) failed: %s\n",
+	      fail ("aes-siv, test_cipher_checktag (%d) failed: %s\n",
 		    i, gpg_strerror (err));
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
@@ -7036,24 +7126,24 @@ check_gcm_siv_cipher (void)
           return;
         }
 
-      err = gcry_cipher_setkey (hde, tv[i].key, keylen);
+      err = test_cipher_setkey (hde, tv[i].key, keylen);
       if (!err)
-	err = gcry_cipher_setkey (hdd, tv[i].key, keylen);
+	err = test_cipher_setkey (hdd, tv[i].key, keylen);
       if (err)
 	{
-	  fail ("algo %d GCM-SIV, gcry_cipher_setkey failed: %s\n", tv[i].algo,
+	  fail ("algo %d GCM-SIV, test_cipher_setkey failed: %s\n", tv[i].algo,
 		gpg_strerror (err));
 	  gcry_cipher_close (hde);
 	  gcry_cipher_close (hdd);
 	  return;
 	}
 
-      err = gcry_cipher_setiv (hde, tv[i].nonce, 12);
+      err = test_cipher_setiv (hde, tv[i].nonce, 12);
       if (!err)
-	err = gcry_cipher_setiv (hdd, tv[i].nonce, 12);
+	err = test_cipher_setiv (hdd, tv[i].nonce, 12);
       if (err)
 	{
-	  fail ("algo %d GCM-SIV, gcry_cipher_setiv failed: %s\n", tv[i].algo,
+	  fail ("algo %d GCM-SIV, test_cipher_setiv failed: %s\n", tv[i].algo,
 		gpg_strerror (err));
 	  gcry_cipher_close (hde);
 	  gcry_cipher_close (hdd);
@@ -7062,12 +7152,12 @@ check_gcm_siv_cipher (void)
 
       if (tv[i].adlen >= 0)
 	{
-	  err = gcry_cipher_authenticate (hde, tv[i].ad, tv[i].adlen);
+	  err = test_cipher_authenticate (hde, tv[i].ad, tv[i].adlen);
 	  if (!err)
-	    err = gcry_cipher_authenticate (hdd, tv[i].ad, tv[i].adlen);
+	    err = test_cipher_authenticate (hdd, tv[i].ad, tv[i].adlen);
 	  if (err)
 	    {
-	      fail ("algo %d GCM-SIV, gcry_cipher_authenticate failed: %s\n",
+	      fail ("algo %d GCM-SIV, test_cipher_authenticate failed: %s\n",
 		    tv[i].algo, gpg_strerror (err));
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
@@ -7096,11 +7186,11 @@ check_gcm_siv_cipher (void)
 
       if (tv[i].inlen)
 	{
-	  err = gcry_cipher_encrypt (hde, out, tv[i].inlen,
+	  err = test_cipher_encrypt (hde, out, tv[i].inlen,
 				     tv[i].plaintext, tv[i].inlen);
 	  if (err)
 	    {
-	      fail ("algo %d GCM-SIV, gcry_cipher_encrypt (%d) failed: %s\n",
+	      fail ("algo %d GCM-SIV, test_cipher_encrypt (%d) failed: %s\n",
 		    tv[i].algo, i, gpg_strerror (err));
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
@@ -7140,10 +7230,10 @@ check_gcm_siv_cipher (void)
 	      return;
 	    }
 
-	  err = gcry_cipher_decrypt (hdd, out, tv[i].inlen, NULL, 0);
+	  err = test_cipher_decrypt (hdd, out, tv[i].inlen, NULL, 0);
 	  if (err)
 	    {
-	      fail ("algo %d GCM-SIV, gcry_cipher_decrypt (%d) failed: %s\n",
+	      fail ("algo %d GCM-SIV, test_cipher_decrypt (%d) failed: %s\n",
 		    tv[i].algo, i, gpg_strerror (err));
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
@@ -7154,10 +7244,10 @@ check_gcm_siv_cipher (void)
 	    fail ("algo %d GCM-SIV, decrypt mismatch entry %d\n",
 		  tv[i].algo, i);
 
-	  err = gcry_cipher_checktag (hdd, tag, taglen2);
+	  err = test_cipher_checktag (hdd, tag, taglen2);
 	  if (err)
 	    {
-	      fail ("algo %d GCM-SIV, gcry_cipher_checktag (%d) failed: %s\n",
+	      fail ("algo %d GCM-SIV, test_cipher_checktag (%d) failed: %s\n",
 		    tv[i].algo, i, gpg_strerror (err));
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
@@ -7182,10 +7272,10 @@ check_gcm_siv_cipher (void)
 	      fail ("algo %d GCM-SIV, tag mismatch entry %d\n", tv[i].algo, i);
 	    }
 
-	  err = gcry_cipher_checktag (hdd, tv[i].tag, taglen2);
+	  err = test_cipher_checktag (hdd, tv[i].tag, taglen2);
 	  if (err)
 	    {
-	      fail ("algo %d GCM-SIV, gcry_cipher_checktag (%d) failed: %s\n",
+	      fail ("algo %d GCM-SIV, test_cipher_checktag (%d) failed: %s\n",
 		    tv[i].algo, i, gpg_strerror (err));
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
@@ -7193,10 +7283,10 @@ check_gcm_siv_cipher (void)
 	    }
 
 	  tag[13] ^= 0x4;
-	  err = gcry_cipher_checktag (hdd, tag, taglen2);
+	  err = test_cipher_checktag (hdd, tag, taglen2);
 	  if (gpg_err_code (err) != GPG_ERR_CHECKSUM)
 	    {
-	      fail ("algo %d GCM-SIV, gcry_cipher_checktag (%d) expected checksum fail: %s\n",
+	      fail ("algo %d GCM-SIV, test_cipher_checktag (%d) expected checksum fail: %s\n",
 		    tv[i].algo, i, gpg_strerror (err));
 	      gcry_cipher_close (hde);
 	      gcry_cipher_close (hdd);
@@ -7474,24 +7564,24 @@ _check_poly1305_cipher (unsigned int step)
           return;
         }
 
-      err = gcry_cipher_setkey (hde, tv[i].key, keylen);
+      err = test_cipher_setkey (hde, tv[i].key, keylen);
       if (!err)
-        err = gcry_cipher_setkey (hdd, tv[i].key, keylen);
+        err = test_cipher_setkey (hdd, tv[i].key, keylen);
       if (err)
         {
-          fail ("poly1305, gcry_cipher_setkey failed: %s\n",
+          fail ("poly1305, test_cipher_setkey failed: %s\n",
                 gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
           return;
         }
 
-      err = gcry_cipher_setiv (hde, tv[i].iv, tv[i].ivlen);
+      err = test_cipher_setiv (hde, tv[i].iv, tv[i].ivlen);
       if (!err)
-        err = gcry_cipher_setiv (hdd, tv[i].iv, tv[i].ivlen);
+        err = test_cipher_setiv (hdd, tv[i].iv, tv[i].ivlen);
       if (err)
         {
-          fail ("poly1305, gcry_cipher_setiv failed: %s\n",
+          fail ("poly1305, test_cipher_setiv failed: %s\n",
                 gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -7521,19 +7611,19 @@ _check_poly1305_cipher (unsigned int step)
         {
           poslen = (pos + step < tv[i].aadlen) ? step : tv[i].aadlen - pos;
 
-          err = gcry_cipher_authenticate(hde, tv[i].aad + pos, poslen);
+          err = test_cipher_authenticate(hde, tv[i].aad + pos, poslen);
           if (err)
             {
-              fail ("poly1305, gcry_cipher_authenticate (%d) (%lu:%d) failed: "
+              fail ("poly1305, test_cipher_authenticate (%d) (%lu:%d) failed: "
                     "%s\n", i, (unsigned long) pos, step, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
               return;
             }
-          err = gcry_cipher_authenticate(hdd, tv[i].aad + pos, poslen);
+          err = test_cipher_authenticate(hdd, tv[i].aad + pos, poslen);
           if (err)
             {
-              fail ("poly1305, de gcry_cipher_authenticate (%d) (%lu:%d) failed: "
+              fail ("poly1305, de test_cipher_authenticate (%d) (%lu:%d) failed: "
 	            "%s\n", i, (unsigned long) pos, step, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -7545,11 +7635,11 @@ _check_poly1305_cipher (unsigned int step)
         {
           poslen = (pos + step < tv[i].inlen) ? step : tv[i].inlen - pos;
 
-          err = gcry_cipher_encrypt (hde, out + pos, poslen,
+          err = test_cipher_encrypt (hde, out + pos, poslen,
                                      tv[i].plaintext + pos, poslen);
           if (err)
             {
-              fail ("poly1305, gcry_cipher_encrypt (%d) (%lu:%d) failed: %s\n",
+              fail ("poly1305, test_cipher_encrypt (%d) (%lu:%d) failed: %s\n",
                     i, (unsigned long) pos, step, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -7564,10 +7654,10 @@ _check_poly1305_cipher (unsigned int step)
         {
           poslen = (pos + step < tv[i].inlen) ? step : tv[i].inlen - pos;
 
-          err = gcry_cipher_decrypt (hdd, out + pos, poslen, NULL, 0);
+          err = test_cipher_decrypt (hdd, out + pos, poslen, NULL, 0);
           if (err)
             {
-              fail ("poly1305, gcry_cipher_decrypt (%d) (%lu:%d) failed: %s\n",
+              fail ("poly1305, test_cipher_decrypt (%d) (%lu:%d) failed: %s\n",
                     i, (unsigned long) pos, step, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -7592,10 +7682,10 @@ _check_poly1305_cipher (unsigned int step)
         fail ("poly1305, encrypt tag mismatch entry %d\n", i);
 
 
-      err = gcry_cipher_checktag (hdd, out, 16);
+      err = test_cipher_checktag (hdd, out, 16);
       if (err)
         {
-          fail ("poly1305, gcry_cipher_checktag(%d) failed: %s\n",
+          fail ("poly1305, test_cipher_checktag(%d) failed: %s\n",
                 i, gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -7615,12 +7705,12 @@ _check_poly1305_cipher (unsigned int step)
         }
 
       /* gcry_cipher_reset clears the IV */
-      err = gcry_cipher_setiv (hde, tv[i].iv, tv[i].ivlen);
+      err = test_cipher_setiv (hde, tv[i].iv, tv[i].ivlen);
       if (!err)
-        err = gcry_cipher_setiv (hdd, tv[i].iv, tv[i].ivlen);
+        err = test_cipher_setiv (hdd, tv[i].iv, tv[i].ivlen);
       if (err)
         {
-          fail ("poly1305, gcry_cipher_setiv failed: %s\n",
+          fail ("poly1305, test_cipher_setiv failed: %s\n",
                 gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -7630,19 +7720,19 @@ _check_poly1305_cipher (unsigned int step)
       /* this time we authenticate, encrypt and decrypt one byte at a time */
       for (byteNum = 0; byteNum < tv[i].aadlen; ++byteNum)
         {
-          err = gcry_cipher_authenticate(hde, tv[i].aad + byteNum, 1);
+          err = test_cipher_authenticate(hde, tv[i].aad + byteNum, 1);
           if (err)
             {
-              fail ("poly1305, gcry_cipher_authenticate (%d) (byte-buf) failed: "
+              fail ("poly1305, test_cipher_authenticate (%d) (byte-buf) failed: "
                     "%s\n", i, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
               return;
             }
-          err = gcry_cipher_authenticate(hdd, tv[i].aad + byteNum, 1);
+          err = test_cipher_authenticate(hdd, tv[i].aad + byteNum, 1);
           if (err)
             {
-              fail ("poly1305, de gcry_cipher_authenticate (%d) (byte-buf) "
+              fail ("poly1305, de test_cipher_authenticate (%d) (byte-buf) "
 	            "failed: %s\n", i, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -7652,12 +7742,12 @@ _check_poly1305_cipher (unsigned int step)
 
       for (byteNum = 0; byteNum < tv[i].inlen; ++byteNum)
         {
-          err = gcry_cipher_encrypt (hde, out+byteNum, 1,
+          err = test_cipher_encrypt (hde, out+byteNum, 1,
                                      (tv[i].plaintext) + byteNum,
                                      1);
           if (err)
             {
-              fail ("poly1305, gcry_cipher_encrypt (%d) (byte-buf) failed: %s\n",
+              fail ("poly1305, test_cipher_encrypt (%d) (byte-buf) failed: %s\n",
                     i,  gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -7683,10 +7773,10 @@ _check_poly1305_cipher (unsigned int step)
 
       for (byteNum = 0; byteNum < tv[i].inlen; ++byteNum)
         {
-          err = gcry_cipher_decrypt (hdd, out+byteNum, 1, NULL, 0);
+          err = test_cipher_decrypt (hdd, out+byteNum, 1, NULL, 0);
           if (err)
             {
-              fail ("poly1305, gcry_cipher_decrypt (%d) (byte-buf) failed: %s\n",
+              fail ("poly1305, test_cipher_decrypt (%d) (byte-buf) failed: %s\n",
                     i, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -7697,10 +7787,10 @@ _check_poly1305_cipher (unsigned int step)
       if (memcmp (tv[i].plaintext, out, tv[i].inlen))
         fail ("poly1305, decrypt mismatch entry %d\n", i);
 
-      err = gcry_cipher_checktag (hdd, tag, 16);
+      err = test_cipher_checktag (hdd, tag, 16);
       if (err)
         {
-          fail ("poly1305, gcry_cipher_checktag(%d) (byte-buf) failed: %s\n",
+          fail ("poly1305, test_cipher_checktag(%d) (byte-buf) failed: %s\n",
                 i, gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -8199,12 +8289,12 @@ check_ccm_cipher (void)
               return;
             }
 
-          err = gcry_cipher_setkey (hde, tv[i].key, keylen);
+          err = test_cipher_setkey (hde, tv[i].key, keylen);
           if (!err)
-            err = gcry_cipher_setkey (hdd, tv[i].key, keylen);
+            err = test_cipher_setkey (hdd, tv[i].key, keylen);
           if (err)
             {
-              fail ("cipher-ccm, gcry_cipher_setkey failed: %s\n",
+              fail ("cipher-ccm, test_cipher_setkey failed: %s\n",
                     gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -8220,12 +8310,12 @@ check_ccm_cipher (void)
               return;
             }
 
-          err = gcry_cipher_setiv (hde, tv[i].nonce, tv[i].noncelen);
+          err = test_cipher_setiv (hde, tv[i].nonce, tv[i].noncelen);
           if (!err)
-            err = gcry_cipher_setiv (hdd, tv[i].nonce, tv[i].noncelen);
+            err = test_cipher_setiv (hdd, tv[i].nonce, tv[i].noncelen);
           if (err)
             {
-              fail ("cipher-ccm, gcry_cipher_setiv failed: %s\n",
+              fail ("cipher-ccm, test_cipher_setiv failed: %s\n",
                     gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -8271,38 +8361,38 @@ check_ccm_cipher (void)
 
           aadsplit = split > tv[i].aadlen ? 0 : split;
 
-          err = gcry_cipher_authenticate (hde, tv[i].aad,
+          err = test_cipher_authenticate (hde, tv[i].aad,
                                           tv[i].aadlen - aadsplit);
           if (!err)
-            err = gcry_cipher_authenticate (hde,
+            err = test_cipher_authenticate (hde,
                                             &tv[i].aad[tv[i].aadlen - aadsplit],
                                             aadsplit);
           if (!err)
-            err = gcry_cipher_authenticate (hdd, tv[i].aad,
+            err = test_cipher_authenticate (hdd, tv[i].aad,
                                             tv[i].aadlen - aadsplit);
           if (!err)
-            err = gcry_cipher_authenticate (hdd,
+            err = test_cipher_authenticate (hdd,
                                             &tv[i].aad[tv[i].aadlen - aadsplit],
                                             aadsplit);
           if (err)
             {
-              fail ("cipher-ccm, gcry_cipher_authenticate failed: %s\n",
+              fail ("cipher-ccm, test_cipher_authenticate failed: %s\n",
                    gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
               return;
             }
 
-          err = gcry_cipher_encrypt (hde, out, MAX_DATA_LEN, tv[i].plaintext,
+          err = test_cipher_encrypt (hde, out, MAX_DATA_LEN, tv[i].plaintext,
                                      tv[i].plainlen - split);
           if (!err)
-            err = gcry_cipher_encrypt (hde, &out[tv[i].plainlen - split],
+            err = test_cipher_encrypt (hde, &out[tv[i].plainlen - split],
                                        MAX_DATA_LEN - (tv[i].plainlen - split),
                                        &tv[i].plaintext[tv[i].plainlen - split],
                                        split);
           if (err)
             {
-              fail ("cipher-ccm, gcry_cipher_encrypt (%lu:%lu) failed: %s\n",
+              fail ("cipher-ccm, test_cipher_encrypt (%lu:%lu) failed: %s\n",
                     (unsigned long) i, (unsigned long) j, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -8323,13 +8413,13 @@ check_ccm_cipher (void)
             fail ("cipher-ccm, encrypt mismatch entry %lu:%lu\n",
 		  (unsigned long) i, (unsigned long) j);
 
-          err = gcry_cipher_decrypt (hdd, out, tv[i].plainlen - split, NULL, 0);
+          err = test_cipher_decrypt (hdd, out, tv[i].plainlen - split, NULL, 0);
           if (!err)
-            err = gcry_cipher_decrypt (hdd, &out[tv[i].plainlen - split], split,
+            err = test_cipher_decrypt (hdd, &out[tv[i].plainlen - split], split,
                                        NULL, 0);
           if (err)
             {
-              fail ("cipher-ccm, gcry_cipher_decrypt (%lu:%lu) failed: %s\n",
+              fail ("cipher-ccm, test_cipher_decrypt (%lu:%lu) failed: %s\n",
                     (unsigned long) i, (unsigned long) j, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -8340,10 +8430,10 @@ check_ccm_cipher (void)
             fail ("cipher-ccm, decrypt mismatch entry %lu:%lu\n",
 		  (unsigned long) i, (unsigned long) j);
 
-          err = gcry_cipher_checktag (hdd, &out[tv[i].plainlen], authlen);
+          err = test_cipher_checktag (hdd, &out[tv[i].plainlen], authlen);
           if (err)
             {
-              fail ("cipher-ccm, gcry_cipher_checktag (%lu:%lu) failed: %s\n",
+              fail ("cipher-ccm, test_cipher_checktag (%lu:%lu) failed: %s\n",
                     (unsigned long) i, (unsigned long) j, gpg_strerror (err));
               gcry_cipher_close (hde);
               gcry_cipher_close (hdd);
@@ -8377,19 +8467,19 @@ check_ccm_cipher (void)
         return;
       }
 
-    err = gcry_cipher_setkey (hde, key, sizeof (key));
+    err = test_cipher_setkey (hde, key, sizeof (key));
     if (err)
       {
-         fail ("cipher-ccm-large, gcry_cipher_setkey failed: %s\n",
+         fail ("cipher-ccm-large, test_cipher_setkey failed: %s\n",
                gpg_strerror (err));
          gcry_cipher_close (hde);
          return;
       }
 
-    err = gcry_cipher_setiv (hde, iv, sizeof (iv));
+    err = test_cipher_setiv (hde, iv, sizeof (iv));
     if (err)
       {
-        fail ("cipher-ccm-large, gcry_cipher_setiv failed: %s\n",
+        fail ("cipher-ccm-large, test_cipher_setiv failed: %s\n",
               gpg_strerror (err));
         gcry_cipher_close (hde);
         return;
@@ -8412,10 +8502,10 @@ check_ccm_cipher (void)
 
     for (i = 0; i < aadlen; i += sizeof(buf))
       {
-        err = gcry_cipher_authenticate (hde, buf, sizeof (buf));
+        err = test_cipher_authenticate (hde, buf, sizeof (buf));
         if (err)
           {
-            fail ("cipher-ccm-large, gcry_cipher_authenticate failed: %s\n",
+            fail ("cipher-ccm-large, test_cipher_authenticate failed: %s\n",
                  gpg_strerror (err));
             gcry_cipher_close (hde);
             return;
@@ -8425,10 +8515,10 @@ check_ccm_cipher (void)
     for (i = 0; i < enclen; i += sizeof(buf))
       {
         memset (buf, 0xee, sizeof(buf));
-        err = gcry_cipher_encrypt (hde, buf, sizeof (buf), NULL, 0);
+        err = test_cipher_encrypt (hde, buf, sizeof (buf), NULL, 0);
         if (err)
           {
-            fail ("cipher-ccm-large, gcry_cipher_encrypt failed: %s\n",
+            fail ("cipher-ccm-large, test_cipher_encrypt failed: %s\n",
                  gpg_strerror (err));
             gcry_cipher_close (hde);
             return;
@@ -8471,19 +8561,19 @@ check_ccm_cipher (void)
         return;
       }
 
-    err = gcry_cipher_setkey (hde, key, sizeof (key));
+    err = test_cipher_setkey (hde, key, sizeof (key));
     if (err)
       {
-         fail ("cipher-ccm-huge, gcry_cipher_setkey failed: %s\n",
+         fail ("cipher-ccm-huge, test_cipher_setkey failed: %s\n",
                gpg_strerror (err));
          gcry_cipher_close (hde);
          return;
       }
 
-    err = gcry_cipher_setiv (hde, iv, sizeof (iv));
+    err = test_cipher_setiv (hde, iv, sizeof (iv));
     if (err)
       {
-        fail ("cipher-ccm-huge, gcry_cipher_setiv failed: %s\n",
+        fail ("cipher-ccm-huge, test_cipher_setiv failed: %s\n",
               gpg_strerror (err));
         gcry_cipher_close (hde);
         return;
@@ -8506,10 +8596,10 @@ check_ccm_cipher (void)
 
     for (i = 0; i < aadlen; i += sizeof(buf))
       {
-        err = gcry_cipher_authenticate (hde, buf, sizeof (buf));
+        err = test_cipher_authenticate (hde, buf, sizeof (buf));
         if (err)
           {
-            fail ("cipher-ccm-huge, gcry_cipher_authenticate failed: %s\n",
+            fail ("cipher-ccm-huge, test_cipher_authenticate failed: %s\n",
                  gpg_strerror (err));
             gcry_cipher_close (hde);
             return;
@@ -8519,10 +8609,10 @@ check_ccm_cipher (void)
     for (i = 0; i < enclen; i += sizeof(buf))
       {
         memset (buf, 0xee, sizeof(buf));
-        err = gcry_cipher_encrypt (hde, buf, sizeof (buf), NULL, 0);
+        err = test_cipher_encrypt (hde, buf, sizeof (buf), NULL, 0);
         if (err)
           {
-            fail ("cipher-ccm-huge, gcry_cipher_encrypt failed: %s\n",
+            fail ("cipher-ccm-huge, test_cipher_encrypt failed: %s\n",
                  gpg_strerror (err));
             gcry_cipher_close (hde);
             return;
@@ -8895,34 +8985,34 @@ do_check_ocb_cipher (int inplace)
           return;
         }
 
-      err = gcry_cipher_setkey (hde, key, keylen);
+      err = test_cipher_setkey (hde, key, keylen);
       if (!err)
-        err = gcry_cipher_setkey (hdd, key, keylen);
+        err = test_cipher_setkey (hdd, key, keylen);
       if (err)
         {
-          fail ("cipher-ocb, gcry_cipher_setkey failed (tv %d): %s\n",
+          fail ("cipher-ocb, test_cipher_setkey failed (tv %d): %s\n",
                 tidx, gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
           return;
         }
 
-      err = gcry_cipher_setiv (hde, nonce, noncelen);
+      err = test_cipher_setiv (hde, nonce, noncelen);
       if (!err)
-        err = gcry_cipher_setiv (hdd, nonce, noncelen);
+        err = test_cipher_setiv (hdd, nonce, noncelen);
       if (err)
         {
-          fail ("cipher-ocb, gcry_cipher_setiv failed (tv %d): %s\n",
+          fail ("cipher-ocb, test_cipher_setiv failed (tv %d): %s\n",
                 tidx, gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
           return;
         }
 
-      err = gcry_cipher_authenticate (hde, aad, aadlen);
+      err = test_cipher_authenticate (hde, aad, aadlen);
       if (err)
         {
-          fail ("cipher-ocb, gcry_cipher_authenticate failed (tv %d): %s\n",
+          fail ("cipher-ocb, test_cipher_authenticate failed (tv %d): %s\n",
                 tidx, gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -8935,17 +9025,17 @@ do_check_ocb_cipher (int inplace)
           if (inplace)
             {
               memcpy(out, plain, plainlen);
-              err = gcry_cipher_encrypt (hde, out, plainlen, NULL, 0);
+              err = test_cipher_encrypt (hde, out, plainlen, NULL, 0);
             }
           else
             {
-              err = gcry_cipher_encrypt (hde, out, sizeof(out),
+              err = test_cipher_encrypt (hde, out, sizeof(out),
                                          plain, plainlen);
             }
         }
       if (err)
         {
-          fail ("cipher-ocb, gcry_cipher_encrypt failed (tv %d): %s\n",
+          fail ("cipher-ocb, test_cipher_encrypt failed (tv %d): %s\n",
                 tidx, gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -8976,10 +9066,10 @@ do_check_ocb_cipher (int inplace)
         }
 
 
-      err = gcry_cipher_authenticate (hdd, aad, aadlen);
+      err = test_cipher_authenticate (hdd, aad, aadlen);
       if (err)
         {
-          fail ("cipher-ocb, gcry_cipher_authenticate failed (tv %d): %s\n",
+          fail ("cipher-ocb, test_cipher_authenticate failed (tv %d): %s\n",
                 tidx, gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -8992,19 +9082,19 @@ do_check_ocb_cipher (int inplace)
         {
           if (inplace)
             {
-              err = gcry_cipher_decrypt (hdd, out, plainlen, NULL, 0);
+              err = test_cipher_decrypt (hdd, out, plainlen, NULL, 0);
             }
           else
             {
               unsigned char tmp[sizeof(out)];
 
               memcpy(tmp, out, plainlen);
-              err = gcry_cipher_decrypt (hdd, out, plainlen, tmp, plainlen);
+              err = test_cipher_decrypt (hdd, out, plainlen, tmp, plainlen);
             }
         }
       if (err)
         {
-          fail ("cipher-ocb, gcry_cipher_decrypt (tv %d) failed: %s\n",
+          fail ("cipher-ocb, test_cipher_decrypt (tv %d) failed: %s\n",
                 tidx, gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -9012,10 +9102,10 @@ do_check_ocb_cipher (int inplace)
         }
 
       /* We still have TAG from the encryption.  */
-      err = gcry_cipher_checktag (hdd, tag, tv[tidx].taglen);
+      err = test_cipher_checktag (hdd, tag, tv[tidx].taglen);
       if (err)
         {
-          fail ("cipher-ocb, gcry_cipher_checktag failed (tv %d): %s\n",
+          fail ("cipher-ocb, test_cipher_checktag failed (tv %d): %s\n",
                 tidx, gpg_strerror (err));
         }
 
@@ -9133,41 +9223,24 @@ check_ocb_cipher_largebuf_split (int algo, int keylen, const char *tagexpect,
       goto out_free;
     }
 
-  err = gcry_cipher_setkey (hde, key, keylen);
+  err = test_cipher_setkey (hde, key, keylen);
   if (!err)
-    err = gcry_cipher_setkey (hdd, key, keylen);
+    err = test_cipher_setkey (hdd, key, keylen);
   if (err)
     {
-      fail ("cipher-ocb, gcry_cipher_setkey failed (large, algo %d): %s\n",
+      fail ("cipher-ocb, test_cipher_setkey failed (large, algo %d): %s\n",
             algo, gpg_strerror (err));
       gcry_cipher_close (hde);
       gcry_cipher_close (hdd);
       goto out_free;
     }
 
-  err = gcry_cipher_setiv (hde, nonce, 12);
+  err = test_cipher_setiv (hde, nonce, 12);
   if (!err)
-    err = gcry_cipher_setiv (hdd, nonce, 12);
+    err = test_cipher_setiv (hdd, nonce, 12);
   if (err)
     {
-      fail ("cipher-ocb, gcry_cipher_setiv failed (large, algo %d): %s\n",
-            algo, gpg_strerror (err));
-      gcry_cipher_close (hde);
-      gcry_cipher_close (hdd);
-      goto out_free;
-    }
-
-  if (splitpos)
-    {
-      err = gcry_cipher_authenticate (hde, inbuf, splitpos);
-    }
-  if (!err)
-    {
-      err = gcry_cipher_authenticate (hde, inbuf + splitpos, buflen - splitpos);
-    }
-  if (err)
-    {
-      fail ("cipher-ocb, gcry_cipher_authenticate failed (large, algo %d): %s\n",
+      fail ("cipher-ocb, test_cipher_setiv failed (large, algo %d): %s\n",
             algo, gpg_strerror (err));
       gcry_cipher_close (hde);
       gcry_cipher_close (hdd);
@@ -9176,20 +9249,37 @@ check_ocb_cipher_largebuf_split (int algo, int keylen, const char *tagexpect,
 
   if (splitpos)
     {
-      err = gcry_cipher_encrypt (hde, outbuf, splitpos, inbuf, splitpos);
+      err = test_cipher_authenticate (hde, inbuf, splitpos);
+    }
+  if (!err)
+    {
+      err = test_cipher_authenticate (hde, inbuf + splitpos, buflen - splitpos);
+    }
+  if (err)
+    {
+      fail ("cipher-ocb, test_cipher_authenticate failed (large, algo %d): %s\n",
+            algo, gpg_strerror (err));
+      gcry_cipher_close (hde);
+      gcry_cipher_close (hdd);
+      goto out_free;
+    }
+
+  if (splitpos)
+    {
+      err = test_cipher_encrypt (hde, outbuf, splitpos, inbuf, splitpos);
     }
   if (!err)
     {
       err = gcry_cipher_final (hde);
       if (!err)
 	{
-	  err = gcry_cipher_encrypt (hde, outbuf + splitpos, buflen - splitpos,
+	  err = test_cipher_encrypt (hde, outbuf + splitpos, buflen - splitpos,
 				    inbuf + splitpos, buflen - splitpos);
 	}
     }
   if (err)
     {
-      fail ("cipher-ocb, gcry_cipher_encrypt failed (large, algo %d): %s\n",
+      fail ("cipher-ocb, test_cipher_encrypt failed (large, algo %d): %s\n",
             algo, gpg_strerror (err));
       gcry_cipher_close (hde);
       gcry_cipher_close (hdd);
@@ -9209,10 +9299,10 @@ check_ocb_cipher_largebuf_split (int algo, int keylen, const char *tagexpect,
       fail ("cipher-ocb, encrypt tag mismatch (large, algo %d)\n", algo);
     }
 
-  err = gcry_cipher_authenticate (hdd, inbuf, buflen);
+  err = test_cipher_authenticate (hdd, inbuf, buflen);
   if (err)
     {
-      fail ("cipher-ocb, gcry_cipher_authenticate failed (large, algo %d): %s\n",
+      fail ("cipher-ocb, test_cipher_authenticate failed (large, algo %d): %s\n",
             algo, gpg_strerror (err));
       gcry_cipher_close (hde);
       gcry_cipher_close (hdd);
@@ -9222,20 +9312,20 @@ check_ocb_cipher_largebuf_split (int algo, int keylen, const char *tagexpect,
   /* Now for the decryption.  */
   if (splitpos)
     {
-      err = gcry_cipher_decrypt (hdd, outbuf, splitpos, NULL, 0);
+      err = test_cipher_decrypt (hdd, outbuf, splitpos, NULL, 0);
     }
   if (!err)
     {
       err = gcry_cipher_final (hdd);
       if (!err)
 	{
-	  err = gcry_cipher_decrypt (hdd, outbuf + splitpos, buflen - splitpos,
+	  err = test_cipher_decrypt (hdd, outbuf + splitpos, buflen - splitpos,
 				     NULL, 0);
 	}
     }
   if (err)
     {
-      fail ("cipher-ocb, gcry_cipher_decrypt (large, algo %d) failed: %s\n",
+      fail ("cipher-ocb, test_cipher_decrypt (large, algo %d) failed: %s\n",
             algo, gpg_strerror (err));
       gcry_cipher_close (hde);
       gcry_cipher_close (hdd);
@@ -9243,10 +9333,10 @@ check_ocb_cipher_largebuf_split (int algo, int keylen, const char *tagexpect,
     }
 
   /* We still have TAG from the encryption.  */
-  err = gcry_cipher_checktag (hdd, tag, 16);
+  err = test_cipher_checktag (hdd, tag, 16);
   if (err)
     {
-      fail ("cipher-ocb, gcry_cipher_checktag failed (large, algo %d): %s\n",
+      fail ("cipher-ocb, test_cipher_checktag failed (large, algo %d): %s\n",
             algo, gpg_strerror (err));
     }
 
@@ -9359,14 +9449,14 @@ check_ocb_cipher_checksum (int algo, int keylen)
       goto out_free;
     }
 
-  err = gcry_cipher_setkey (hde, key, keylen);
+  err = test_cipher_setkey (hde, key, keylen);
   if (!err)
-    err = gcry_cipher_setkey (hde2, key, keylen);
+    err = test_cipher_setkey (hde2, key, keylen);
   if (!err)
-    err = gcry_cipher_setkey (hdd, key, keylen);
+    err = test_cipher_setkey (hdd, key, keylen);
   if (err)
     {
-      fail ("cipher-ocb, gcry_cipher_setkey failed (checksum, algo %d): %s\n",
+      fail ("cipher-ocb, test_cipher_setkey failed (checksum, algo %d): %s\n",
 	    algo, gpg_strerror (err));
       gcry_cipher_close (hde);
       gcry_cipher_close (hde2);
@@ -9374,14 +9464,14 @@ check_ocb_cipher_checksum (int algo, int keylen)
       goto out_free;
     }
 
-  err = gcry_cipher_setiv (hde, nonce, 12);
+  err = test_cipher_setiv (hde, nonce, 12);
   if (!err)
-    err = gcry_cipher_setiv (hde2, nonce, 12);
+    err = test_cipher_setiv (hde2, nonce, 12);
   if (!err)
-    err = gcry_cipher_setiv (hdd, nonce, 12);
+    err = test_cipher_setiv (hdd, nonce, 12);
   if (err)
     {
-      fail ("cipher-ocb, gcry_cipher_setiv failed (checksum, algo %d): %s\n",
+      fail ("cipher-ocb, test_cipher_setiv failed (checksum, algo %d): %s\n",
 	    algo, gpg_strerror (err));
       gcry_cipher_close (hde);
       gcry_cipher_close (hde2);
@@ -9392,14 +9482,14 @@ check_ocb_cipher_checksum (int algo, int keylen)
   err = gcry_cipher_final (hde);
   if (!err)
     {
-      err = gcry_cipher_encrypt (hde, outbuf, buflen, inbuf, buflen);
+      err = test_cipher_encrypt (hde, outbuf, buflen, inbuf, buflen);
     }
   for (i = 0; i < buflen && !err; i += 16)
     {
       if (i + 16 == buflen)
 	err = gcry_cipher_final (hde2);
       if (!err)
-	err = gcry_cipher_encrypt (hde2, outbuf + i, 16, inbuf + i, 16);
+	err = test_cipher_encrypt (hde2, outbuf + i, 16, inbuf + i, 16);
     }
   if (!err)
     {
@@ -9407,12 +9497,12 @@ check_ocb_cipher_checksum (int algo, int keylen)
     }
   if (!err)
     {
-      err = gcry_cipher_decrypt (hdd, outbuf, buflen, outbuf, buflen);
+      err = test_cipher_decrypt (hdd, outbuf, buflen, outbuf, buflen);
     }
 
   if (err)
     {
-      fail ("cipher-ocb, gcry_cipher_encrypt failed (checksum, algo %d): %s\n",
+      fail ("cipher-ocb, test_cipher_encrypt failed (checksum, algo %d): %s\n",
 	    algo, gpg_strerror (err));
       gcry_cipher_close (hde);
       gcry_cipher_close (hde2);
@@ -9633,19 +9723,19 @@ check_ocb_cipher_splitaad (void)
           return;
         }
 
-      err = gcry_cipher_setkey (hde, key, keylen);
+      err = test_cipher_setkey (hde, key, keylen);
       if (err)
         {
-          fail ("cipher-ocb-splitaad, gcry_cipher_setkey failed: %s\n",
+          fail ("cipher-ocb-splitaad, test_cipher_setkey failed: %s\n",
                 gpg_strerror (err));
           gcry_cipher_close (hde);
           return;
         }
 
-      err = gcry_cipher_setiv (hde, nonce, noncelen);
+      err = test_cipher_setiv (hde, nonce, noncelen);
       if (err)
         {
-          fail ("cipher-ocb-splitaad, gcry_cipher_setiv failed: %s\n",
+          fail ("cipher-ocb-splitaad, test_cipher_setiv failed: %s\n",
                 gpg_strerror (err));
           gcry_cipher_close (hde);
           return;
@@ -9655,11 +9745,11 @@ check_ocb_cipher_splitaad (void)
         {
           if (!aad[i])
             continue;
-          err = gcry_cipher_authenticate (hde, aad[i], aadlen[i]);
+          err = test_cipher_authenticate (hde, aad[i], aadlen[i]);
           if (err)
             {
               fail ("cipher-ocb-splitaad,"
-                    " gcry_cipher_authenticate failed (tv=%d,i=%d): %s\n",
+                    " test_cipher_authenticate failed (tv=%d,i=%d): %s\n",
                     tidx, i, gpg_strerror (err));
               gcry_cipher_close (hde);
               return;
@@ -9668,10 +9758,10 @@ check_ocb_cipher_splitaad (void)
 
       err = gcry_cipher_final (hde);
       if (!err)
-        err = gcry_cipher_encrypt (hde, out, MAX_DATA_LEN, plain, plainlen);
+        err = test_cipher_encrypt (hde, out, MAX_DATA_LEN, plain, plainlen);
       if (err)
         {
-          fail ("cipher-ocb-splitaad, gcry_cipher_encrypt failed: %s\n",
+          fail ("cipher-ocb-splitaad, test_cipher_encrypt failed: %s\n",
                 gpg_strerror (err));
           gcry_cipher_close (hde);
           return;
@@ -9999,7 +10089,7 @@ do_check_xts_cipher (int inplace)
           return;
         }
 
-      err = gcry_cipher_setkey (hde, key, keylen);
+      err = test_cipher_setkey (hde, key, keylen);
       if (err && in_fips_mode && memcmp(key, key + keylen/2, keylen/2) == 0)
 	{
 	  /* Since both halves of key are the same, fail to set key in FIPS
@@ -10007,20 +10097,20 @@ do_check_xts_cipher (int inplace)
 	  goto next_tv;
 	}
       if (!err)
-        err = gcry_cipher_setkey (hdd, key, keylen);
+        err = test_cipher_setkey (hdd, key, keylen);
       if (err)
         {
-          fail ("cipher-xts, gcry_cipher_setkey failed (tv %d): %s\n",
+          fail ("cipher-xts, test_cipher_setkey failed (tv %d): %s\n",
                 tidx, gpg_strerror (err));
           goto err_out;
         }
 
-      err = gcry_cipher_setiv (hde, iv, ivlen);
+      err = test_cipher_setiv (hde, iv, ivlen);
       if (!err)
-        err = gcry_cipher_setiv (hdd, iv, ivlen);
+        err = test_cipher_setiv (hdd, iv, ivlen);
       if (err)
         {
-          fail ("cipher-xts, gcry_cipher_setiv failed (tv %d): %s\n",
+          fail ("cipher-xts, test_cipher_setiv failed (tv %d): %s\n",
                 tidx, gpg_strerror (err));
           goto err_out;
         }
@@ -10028,15 +10118,15 @@ do_check_xts_cipher (int inplace)
       if (inplace)
 	{
 	  memcpy(out, plain, plainlen);
-	  err = gcry_cipher_encrypt (hde, out, plainlen, NULL, 0);
+	  err = test_cipher_encrypt (hde, out, plainlen, NULL, 0);
 	}
       else
 	{
-	  err = gcry_cipher_encrypt (hde, out, outlen, plain, plainlen);
+	  err = test_cipher_encrypt (hde, out, outlen, plain, plainlen);
 	}
       if (err)
         {
-          fail ("cipher-xts, gcry_cipher_encrypt failed (tv %d): %s\n",
+          fail ("cipher-xts, test_cipher_encrypt failed (tv %d): %s\n",
                 tidx, gpg_strerror (err));
           goto err_out;
         }
@@ -10051,16 +10141,16 @@ do_check_xts_cipher (int inplace)
       /* Now for the decryption.  */
       if (inplace)
 	{
-	  err = gcry_cipher_decrypt (hdd, out, plainlen, NULL, 0);
+	  err = test_cipher_decrypt (hdd, out, plainlen, NULL, 0);
 	}
       else
 	{
 	  memcpy(ciph, out, ciphlen);
-	  err = gcry_cipher_decrypt (hdd, out, plainlen, ciph, ciphlen);
+	  err = test_cipher_decrypt (hdd, out, plainlen, ciph, ciphlen);
 	}
       if (err)
         {
-          fail ("cipher-xts, gcry_cipher_decrypt (tv %d) failed: %s\n",
+          fail ("cipher-xts, test_cipher_decrypt (tv %d) failed: %s\n",
                 tidx, gpg_strerror (err));
           goto err_out;
         }
@@ -10225,12 +10315,12 @@ check_gost28147_cipher_basic (enum gcry_cipher_algos algo)
           return;
         }
 
-      err = gcry_cipher_setkey (hde, tv[i].key, keylen);
+      err = test_cipher_setkey (hde, tv[i].key, keylen);
       if (!err)
-        err = gcry_cipher_setkey (hdd, tv[i].key, keylen);
+        err = test_cipher_setkey (hdd, tv[i].key, keylen);
       if (err)
         {
-          fail ("gost28147, gcry_cipher_setkey failed: %s\n",
+          fail ("gost28147, test_cipher_setkey failed: %s\n",
                 gpg_strerror (err));
           gcry_cipher_close (hde);
           gcry_cipher_close (hdd);
@@ -10249,14 +10339,14 @@ check_gost28147_cipher_basic (enum gcry_cipher_algos algo)
           return;
         }
 
-        err = gcry_cipher_encrypt (hde, out, MAX_DATA_LEN,
+        err = test_cipher_encrypt (hde, out, MAX_DATA_LEN,
                                    tv[i].plaintext,
                                    tv[i].inlen == -1 ?
                                    strlen ((char*)tv[i].plaintext) :
                                    tv[i].inlen);
         if (err)
           {
-            fail ("gost28147, gcry_cipher_encrypt (%d) failed: %s\n",
+            fail ("gost28147, test_cipher_encrypt (%d) failed: %s\n",
                   i, gpg_strerror (err));
             gcry_cipher_close (hde);
             gcry_cipher_close (hdd);
@@ -10270,10 +10360,10 @@ check_gost28147_cipher_basic (enum gcry_cipher_algos algo)
                       out, tv[i].inlen);
           }
 
-        err = gcry_cipher_decrypt (hdd, out, tv[i].inlen, NULL, 0);
+        err = test_cipher_decrypt (hdd, out, tv[i].inlen, NULL, 0);
         if (err)
           {
-            fail ("gost28147, gcry_cipher_decrypt (%d) failed: %s\n",
+            fail ("gost28147, test_cipher_decrypt (%d) failed: %s\n",
                   i, gpg_strerror (err));
             gcry_cipher_close (hde);
             gcry_cipher_close (hdd);
@@ -10870,32 +10960,32 @@ check_stream_cipher (void)
       /* Now loop over all the data samples.  */
       for (j = 0; tv[i].data[j].inlen; j++)
         {
-          err = gcry_cipher_setkey (hde, tv[i].key, tv[i].keylen);
+          err = test_cipher_setkey (hde, tv[i].key, tv[i].keylen);
           if (!err)
-            err = gcry_cipher_setkey (hdd, tv[i].key, tv[i].keylen);
+            err = test_cipher_setkey (hdd, tv[i].key, tv[i].keylen);
           if (err)
             {
-              fail ("stream, gcry_cipher_setkey failed: %s\n",
+              fail ("stream, test_cipher_setkey failed: %s\n",
                     gpg_strerror (err));
               goto next;
             }
 
-          err = gcry_cipher_setiv (hde, tv[i].iv, tv[i].ivlen);
+          err = test_cipher_setiv (hde, tv[i].iv, tv[i].ivlen);
           if (!err)
-            err = gcry_cipher_setiv (hdd, tv[i].iv, tv[i].ivlen);
+            err = test_cipher_setiv (hdd, tv[i].iv, tv[i].ivlen);
           if (err)
             {
-              fail ("stream, gcry_cipher_setiv failed: %s\n",
+              fail ("stream, test_cipher_setiv failed: %s\n",
                     gpg_strerror (err));
               goto next;
             }
 
-          err = gcry_cipher_encrypt (hde, out, MAX_DATA_LEN,
+          err = test_cipher_encrypt (hde, out, MAX_DATA_LEN,
                                      tv[i].data[j].plaintext,
                                      tv[i].data[j].inlen);
           if (err)
             {
-              fail ("stream, gcry_cipher_encrypt (%d, %d) failed: %s\n",
+              fail ("stream, test_cipher_encrypt (%d, %d) failed: %s\n",
                     i, j, gpg_strerror (err));
               goto next;
             }
@@ -10907,10 +10997,10 @@ check_stream_cipher (void)
                         out, tv[i].data[j].inlen);
             }
 
-          err = gcry_cipher_decrypt (hdd, out, tv[i].data[j].inlen, NULL, 0);
+          err = test_cipher_decrypt (hdd, out, tv[i].data[j].inlen, NULL, 0);
           if (err)
             {
-              fail ("stream, gcry_cipher_decrypt (%d, %d) failed: %s\n",
+              fail ("stream, test_cipher_decrypt (%d, %d) failed: %s\n",
                     i, j, gpg_strerror (err));
               goto next;
             }
@@ -10925,34 +11015,34 @@ check_stream_cipher (void)
         {
           int byteNum;
 
-          err = gcry_cipher_setkey (hde, tv[i].key, tv[i].keylen);
+          err = test_cipher_setkey (hde, tv[i].key, tv[i].keylen);
           if (!err)
-            err = gcry_cipher_setkey (hdd, tv[i].key, tv[i].keylen);
+            err = test_cipher_setkey (hdd, tv[i].key, tv[i].keylen);
           if (err)
             {
-              fail ("stream, gcry_cipher_setkey failed: %s\n",
+              fail ("stream, test_cipher_setkey failed: %s\n",
                     gpg_strerror (err));
               goto next;
             }
 
-          err = gcry_cipher_setiv (hde, tv[i].iv, tv[i].ivlen);
+          err = test_cipher_setiv (hde, tv[i].iv, tv[i].ivlen);
           if (!err)
-            err = gcry_cipher_setiv (hdd, tv[i].iv, tv[i].ivlen);
+            err = test_cipher_setiv (hdd, tv[i].iv, tv[i].ivlen);
           if (err)
             {
-              fail ("stream, gcry_cipher_setiv failed: %s\n",
+              fail ("stream, test_cipher_setiv failed: %s\n",
                     gpg_strerror (err));
               goto next;
             }
 
           for (byteNum = 0; byteNum < tv[i].data[j].inlen; ++byteNum)
             {
-              err = gcry_cipher_encrypt (hde, out+byteNum, 1,
+              err = test_cipher_encrypt (hde, out+byteNum, 1,
                                          (tv[i].data[j].plaintext) + byteNum,
                                          1);
               if (err)
                 {
-                  fail ("stream, gcry_cipher_encrypt (%d, %d) failed: %s\n",
+                  fail ("stream, test_cipher_encrypt (%d, %d) failed: %s\n",
                         i, j, gpg_strerror (err));
                   goto next;
                 }
@@ -10963,10 +11053,10 @@ check_stream_cipher (void)
 
           for (byteNum = 0; byteNum < tv[i].data[j].inlen; ++byteNum)
             {
-              err = gcry_cipher_decrypt (hdd, out+byteNum, 1, NULL, 0);
+              err = test_cipher_decrypt (hdd, out+byteNum, 1, NULL, 0);
               if (err)
                 {
-                  fail ("stream, gcry_cipher_decrypt (%d, %d) failed: %s\n",
+                  fail ("stream, test_cipher_decrypt (%d, %d) failed: %s\n",
                         i, j, gpg_strerror (err));
                   goto next;
                 }
@@ -11321,29 +11411,29 @@ check_stream_cipher_large_block (void)
           continue;
         }
 
-      err = gcry_cipher_setkey (hde, tv[i].key, tv[i].keylen);
+      err = test_cipher_setkey (hde, tv[i].key, tv[i].keylen);
       if (err)
         {
-          fail ("large stream, gcry_cipher_setkey failed: %s\n",
+          fail ("large stream, test_cipher_setkey failed: %s\n",
                 gpg_strerror (err));
           goto next;
         }
 
-      err = gcry_cipher_setiv (hde, tv[i].iv, tv[i].ivlen);
+      err = test_cipher_setiv (hde, tv[i].iv, tv[i].ivlen);
       if (err)
         {
-          fail ("large stream, gcry_cipher_setiv failed: %s\n",
+          fail ("large stream, test_cipher_setiv failed: %s\n",
                 gpg_strerror (err));
           goto next;
         }
 
       for (j=0, p=buffer; j < buffersize/512; j++, p += 512)
         {
-          err = gcry_cipher_encrypt (hde, p, 512, zeroes, 512);
+          err = test_cipher_encrypt (hde, p, 512, zeroes, 512);
           if (err)
             {
               fail ("large stream, "
-                    "gcry_cipher_encrypt (%d) block %d failed: %s\n",
+                    "test_cipher_encrypt (%d) block %d failed: %s\n",
                     i, j, gpg_strerror (err));
               goto next;
             }
@@ -11369,18 +11459,18 @@ check_stream_cipher_large_block (void)
       /*
        *  Let's do the same thing again but using changing block sizes.
        */
-      err = gcry_cipher_setkey (hde, tv[i].key, tv[i].keylen);
+      err = test_cipher_setkey (hde, tv[i].key, tv[i].keylen);
       if (err)
         {
-          fail ("large stream, gcry_cipher_setkey failed: %s\n",
+          fail ("large stream, test_cipher_setkey failed: %s\n",
                 gpg_strerror (err));
           goto next;
         }
 
-      err = gcry_cipher_setiv (hde, tv[i].iv, tv[i].ivlen);
+      err = test_cipher_setiv (hde, tv[i].iv, tv[i].ivlen);
       if (err)
         {
-          fail ("large stream, gcry_cipher_setiv failed: %s\n",
+          fail ("large stream, test_cipher_setiv failed: %s\n",
                 gpg_strerror (err));
           goto next;
         }
@@ -11401,11 +11491,11 @@ check_stream_cipher_large_block (void)
           if ( n + j >= buffersize )
             j = buffersize - n;
           assert (j <= 512);
-          err = gcry_cipher_encrypt (hde, p, j, zeroes, j);
+          err = test_cipher_encrypt (hde, p, j, zeroes, j);
           if (err)
             {
               fail ("large stream, "
-                    "gcry_cipher_encrypt (%d) offset %u failed: %s\n",
+                    "test_cipher_encrypt (%d) offset %u failed: %s\n",
                     i, n, gpg_strerror (err));
               goto next;
             }
@@ -11648,13 +11738,13 @@ check_bulk_cipher_modes (void)
         }
 
       clutter_vector_registers();
-      err = gcry_cipher_setkey (hde, tv[i].key, tv[i].keylen);
+      err = test_cipher_setkey (hde, tv[i].key, tv[i].keylen);
       clutter_vector_registers();
       if (!err)
-        err = gcry_cipher_setkey (hdd, tv[i].key, tv[i].keylen);
+        err = test_cipher_setkey (hdd, tv[i].key, tv[i].keylen);
       if (err)
         {
-          fail ("gcry_cipher_setkey failed: %s\n", gpg_strerror (err));
+          fail ("test_cipher_setkey failed: %s\n", gpg_strerror (err));
           goto leave;
         }
 
@@ -11666,13 +11756,13 @@ check_bulk_cipher_modes (void)
         }
 
       clutter_vector_registers();
-      err = gcry_cipher_setiv (hde, tv[i].iv, tv[i].ivlen);
+      err = test_cipher_setiv (hde, tv[i].iv, tv[i].ivlen);
       clutter_vector_registers();
       if (!err)
-        err = gcry_cipher_setiv (hdd, tv[i].iv,  tv[i].ivlen);
+        err = test_cipher_setiv (hdd, tv[i].iv,  tv[i].ivlen);
       if (err)
         {
-          fail ("gcry_cipher_setiv failed: %s\n", gpg_strerror (err));
+          fail ("test_cipher_setiv failed: %s\n", gpg_strerror (err));
           goto leave;
         }
 
@@ -11681,10 +11771,10 @@ check_bulk_cipher_modes (void)
         buffer[j] = ((j & 0xff) ^ ((j >> 8) & 0xff));
 
       clutter_vector_registers();
-      err = gcry_cipher_encrypt (hde, outbuf, buflen, buffer, buflen);
+      err = test_cipher_encrypt (hde, outbuf, buflen, buffer, buflen);
       if (err)
         {
-          fail ("gcry_cipher_encrypt (algo %d, mode %d) failed: %s\n",
+          fail ("test_cipher_encrypt (algo %d, mode %d) failed: %s\n",
                 tv[i].algo, tv[i].mode, gpg_strerror (err));
           goto leave;
         }
@@ -11703,10 +11793,10 @@ check_bulk_cipher_modes (void)
               tv[i].algo, tv[i].mode);
 
       clutter_vector_registers();
-      err = gcry_cipher_decrypt (hdd, outbuf, buflen, NULL, 0);
+      err = test_cipher_decrypt (hdd, outbuf, buflen, NULL, 0);
       if (err)
         {
-          fail ("gcry_cipher_decrypt (algo %d, mode %d) failed: %s\n",
+          fail ("test_cipher_decrypt (algo %d, mode %d) failed: %s\n",
                 tv[i].algo, tv[i].mode, gpg_strerror (err));
           goto leave;
         }
@@ -11783,10 +11873,10 @@ check_one_cipher_core_reset (gcry_cipher_hd_t hd, int algo, int mode, int pass,
   if (mode == GCRY_CIPHER_MODE_OCB || mode == GCRY_CIPHER_MODE_CCM)
     {
       clutter_vector_registers();
-      err = gcry_cipher_setiv (hd, iv, sizeof(iv));
+      err = test_cipher_setiv (hd, iv, sizeof(iv));
       if (err)
         {
-          fail ("pass %d, algo %d, mode %d, gcry_cipher_setiv failed: %s\n",
+          fail ("pass %d, algo %d, mode %d, test_cipher_setiv failed: %s\n",
                 pass, algo, mode, gpg_strerror (err));
           gcry_cipher_close (hd);
           return -1;
@@ -11910,10 +12000,10 @@ check_one_cipher_core (int algo, int mode, int flags,
     }
 
   clutter_vector_registers();
-  err = gcry_cipher_setkey (hd, key, keylen);
+  err = test_cipher_setkey (hd, key, keylen);
   if (err)
     {
-      fail ("pass %d, algo %d, mode %d, gcry_cipher_setkey failed: %s\n",
+      fail ("pass %d, algo %d, mode %d, test_cipher_setkey failed: %s\n",
 	    pass, algo, mode, gpg_strerror (err));
       gcry_cipher_close (hd);
       goto err_out_free;
@@ -11923,18 +12013,18 @@ check_one_cipher_core (int algo, int mode, int flags,
     goto err_out_free;
 
   clutter_vector_registers();
-  err = gcry_cipher_encrypt (hd, out, nplain, plain, nplain);
+  err = test_cipher_encrypt (hd, out, nplain, plain, nplain);
   if (in_fips_mode && mode == GCRY_CIPHER_MODE_GCM)
     {
       if (!err)
-        fail ("pass %d, algo %d, mode %d, gcry_cipher_encrypt is expected to "
+        fail ("pass %d, algo %d, mode %d, test_cipher_encrypt is expected to "
               "fail in FIPS mode: %s\n", pass, algo, mode, gpg_strerror (err));
       gcry_cipher_close (hd);
       goto err_out_free;
     }
   if (err)
     {
-      fail ("pass %d, algo %d, mode %d, gcry_cipher_encrypt failed: %s\n",
+      fail ("pass %d, algo %d, mode %d, test_cipher_encrypt failed: %s\n",
 	    pass, algo, mode, gpg_strerror (err));
       gcry_cipher_close (hd);
       goto err_out_free;
@@ -11961,10 +12051,10 @@ check_one_cipher_core (int algo, int mode, int flags,
     goto err_out_free;
 
   clutter_vector_registers();
-  err = gcry_cipher_decrypt (hd, in, nplain, out, nplain);
+  err = test_cipher_decrypt (hd, in, nplain, out, nplain);
   if (err)
     {
-      fail ("pass %d, algo %d, mode %d, gcry_cipher_decrypt failed: %s\n",
+      fail ("pass %d, algo %d, mode %d, test_cipher_decrypt failed: %s\n",
 	    pass, algo, mode, gpg_strerror (err));
       gcry_cipher_close (hd);
       goto err_out_free;
@@ -11973,10 +12063,10 @@ check_one_cipher_core (int algo, int mode, int flags,
   if (taglen > 0)
     {
       clutter_vector_registers();
-      err = gcry_cipher_checktag (hd, tag_result, taglen);
+      err = test_cipher_checktag (hd, tag_result, taglen);
       if (err)
 	{
-	  fail ("pass %d, algo %d, mode %d, gcry_cipher_checktag failed: %s\n",
+	  fail ("pass %d, algo %d, mode %d, test_cipher_checktag failed: %s\n",
 		pass, algo, mode, gpg_strerror (err));
 	  gcry_cipher_close (hd);
 	  goto err_out_free;
@@ -11993,10 +12083,10 @@ check_one_cipher_core (int algo, int mode, int flags,
 
   memcpy (out, plain, nplain);
   clutter_vector_registers();
-  err = gcry_cipher_encrypt (hd, out, nplain, NULL, 0);
+  err = test_cipher_encrypt (hd, out, nplain, NULL, 0);
   if (err)
     {
-      fail ("pass %d, algo %d, mode %d, in-place, gcry_cipher_encrypt failed:"
+      fail ("pass %d, algo %d, mode %d, in-place, test_cipher_encrypt failed:"
             " %s\n",
 	    pass, algo, mode, gpg_strerror (err));
       gcry_cipher_close (hd);
@@ -12028,10 +12118,10 @@ check_one_cipher_core (int algo, int mode, int flags,
     goto err_out_free;
 
   clutter_vector_registers();
-  err = gcry_cipher_decrypt (hd, out, nplain, NULL, 0);
+  err = test_cipher_decrypt (hd, out, nplain, NULL, 0);
   if (err)
     {
-      fail ("pass %d, algo %d, mode %d, in-place, gcry_cipher_decrypt failed:"
+      fail ("pass %d, algo %d, mode %d, in-place, test_cipher_decrypt failed:"
             " %s\n",
 	    pass, algo, mode, gpg_strerror (err));
       gcry_cipher_close (hd);
@@ -12041,11 +12131,11 @@ check_one_cipher_core (int algo, int mode, int flags,
   if (taglen > 0)
     {
       clutter_vector_registers();
-      err = gcry_cipher_checktag (hd, tag_result, taglen);
+      err = test_cipher_checktag (hd, tag_result, taglen);
       if (err)
 	{
 	  fail ("pass %d, algo %d, mode %d, in-place, "
-		"gcry_cipher_checktag failed: %s\n",
+		"test_cipher_checktag failed: %s\n",
 		pass, algo, mode, gpg_strerror (err));
 	  gcry_cipher_close (hd);
 	  goto err_out_free;
@@ -12068,12 +12158,12 @@ check_one_cipher_core (int algo, int mode, int flags,
         piecelen = nplain - pos;
 
       clutter_vector_registers();
-      err = gcry_cipher_encrypt (hd, out + pos, piecelen, plain + pos,
+      err = test_cipher_encrypt (hd, out + pos, piecelen, plain + pos,
                                  piecelen);
       if (err)
         {
           fail ("pass %d, algo %d, mode %d, split-buffer (pos: %d, "
-                "piecelen: %d), gcry_cipher_encrypt failed: %s\n",
+                "piecelen: %d), test_cipher_encrypt failed: %s\n",
                 pass, algo, mode, pos, piecelen, gpg_strerror (err));
           gcry_cipher_close (hd);
           goto err_out_free;
@@ -12118,11 +12208,11 @@ check_one_cipher_core (int algo, int mode, int flags,
         piecelen = nplain - pos;
 
       clutter_vector_registers();
-      err = gcry_cipher_decrypt (hd, in + pos, piecelen, out + pos, piecelen);
+      err = test_cipher_decrypt (hd, in + pos, piecelen, out + pos, piecelen);
       if (err)
         {
           fail ("pass %d, algo %d, mode %d, split-buffer (pos: %d, "
-                "piecelen: %d), gcry_cipher_decrypt failed: %s\n",
+                "piecelen: %d), test_cipher_decrypt failed: %s\n",
                 pass, algo, mode, pos, piecelen, gpg_strerror (err));
           gcry_cipher_close (hd);
           goto err_out_free;
@@ -12137,11 +12227,11 @@ check_one_cipher_core (int algo, int mode, int flags,
   if (taglen > 0)
     {
       clutter_vector_registers();
-      err = gcry_cipher_checktag (hd, tag_result, taglen);
+      err = test_cipher_checktag (hd, tag_result, taglen);
       if (err)
 	{
 	  fail ("pass %d, algo %d, mode %d, split-buffer (pos: %d, "
-                "piecelen: %d), gcry_cipher_checktag failed: %s\n",
+                "piecelen: %d), test_cipher_checktag failed: %s\n",
 		pass, algo, mode, pos, piecelen, gpg_strerror (err));
 	  gcry_cipher_close (hd);
 	  goto err_out_free;
@@ -12166,11 +12256,11 @@ check_one_cipher_core (int algo, int mode, int flags,
 
       memcpy (out + pos, plain + pos, piecelen);
       clutter_vector_registers();
-      err = gcry_cipher_encrypt (hd, out + pos, piecelen, NULL, 0);
+      err = test_cipher_encrypt (hd, out + pos, piecelen, NULL, 0);
       if (err)
         {
           fail ("pass %d, algo %d, mode %d, in-place split-buffer (pos: %d, "
-                "piecelen: %d), gcry_cipher_encrypt failed: %s\n",
+                "piecelen: %d), test_cipher_encrypt failed: %s\n",
                 pass, algo, mode, pos, piecelen, gpg_strerror (err));
           gcry_cipher_close (hd);
           goto err_out_free;
@@ -12197,11 +12287,11 @@ check_one_cipher_core (int algo, int mode, int flags,
         piecelen = nplain - pos;
 
       clutter_vector_registers();
-      err = gcry_cipher_decrypt (hd, out + pos, piecelen, NULL, 0);
+      err = test_cipher_decrypt (hd, out + pos, piecelen, NULL, 0);
       if (err)
         {
           fail ("pass %d, algo %d, mode %d, in-place split-buffer (pos: %d, "
-                "piecelen: %d), gcry_cipher_decrypt failed: %s\n",
+                "piecelen: %d), test_cipher_decrypt failed: %s\n",
                 pass, algo, mode, pos, piecelen, gpg_strerror (err));
           gcry_cipher_close (hd);
           goto err_out_free;
@@ -12277,13 +12367,13 @@ check_one_cipher_ctr_reset (gcry_cipher_hd_t hd, int algo, int mode,
 
   clutter_vector_registers();
   if (mode == GCRY_CIPHER_MODE_CTR)
-    err = gcry_cipher_setctr (hd, iv, ivlen);
+    err = test_cipher_setctr (hd, iv, ivlen);
   else
-    err = gcry_cipher_setiv (hd, iv, ivlen);
+    err = test_cipher_setiv (hd, iv, ivlen);
 
   if (err)
     {
-      fail ("pass %d, algo %d, mode %d, gcry_cipher_setiv failed: %s\n",
+      fail ("pass %d, algo %d, mode %d, test_cipher_setiv failed: %s\n",
 	    pass, algo, mode, gpg_strerror (err));
       gcry_cipher_close (hd);
       return -1;
@@ -12347,10 +12437,10 @@ check_one_cipher_ctr_overflow (int algo, int mode, int flags,
     }
 
   clutter_vector_registers();
-  err = gcry_cipher_setkey (hd, key, keylen);
+  err = test_cipher_setkey (hd, key, keylen);
   if (err)
     {
-      fail ("pass %d, algo %d, mode %d, gcry_cipher_setkey failed: %s\n",
+      fail ("pass %d, algo %d, mode %d, test_cipher_setkey failed: %s\n",
 	    pass, algo, mode, gpg_strerror (err));
       gcry_cipher_close (hd);
       goto err_out_free;
@@ -12364,10 +12454,10 @@ check_one_cipher_ctr_overflow (int algo, int mode, int flags,
   for (i = 0; i < nplain; i += 16)
     {
       clutter_vector_registers();
-      err = gcry_cipher_encrypt (hd, out + i, 16, plain + i, 16);
+      err = test_cipher_encrypt (hd, out + i, 16, plain + i, 16);
       if (err)
 	{
-	  fail ("pass %d, algo %d, mode %d, gcry_cipher_encrypt failed: %s\n",
+	  fail ("pass %d, algo %d, mode %d, test_cipher_encrypt failed: %s\n",
 		pass, algo, mode, gpg_strerror (err));
 	  gcry_cipher_close (hd);
 	  goto err_out_free;
@@ -12388,10 +12478,10 @@ check_one_cipher_ctr_overflow (int algo, int mode, int flags,
 	    goto err_out_free;
 
 	  clutter_vector_registers();
-	  err = gcry_cipher_encrypt (hd, out, firstlen, plain, firstlen);
+	  err = test_cipher_encrypt (hd, out, firstlen, plain, firstlen);
 	  if (err)
 	    {
-	      fail ("pass %d, algo %d, mode %d, gcry_cipher_encrypt "
+	      fail ("pass %d, algo %d, mode %d, test_cipher_encrypt "
 		    "failed: %s\n", pass, algo, mode, gpg_strerror (err));
 	      gcry_cipher_close (hd);
 	      goto err_out_free;
@@ -12404,12 +12494,12 @@ check_one_cipher_ctr_overflow (int algo, int mode, int flags,
 	      unsigned int currlen = leftlen > blklen ? blklen : leftlen;
 
 	      clutter_vector_registers();
-	      err = gcry_cipher_encrypt (hd, out + pos, currlen, plain + pos,
+	      err = test_cipher_encrypt (hd, out + pos, currlen, plain + pos,
 					 currlen);
 	      if (err)
 		{
 		  fail ("pass %d, algo %d, mode %d, block len %d, first len %d,"
-			"gcry_cipher_encrypt failed: %s\n", pass, algo, mode,
+			"test_cipher_encrypt failed: %s\n", pass, algo, mode,
 			blklen, firstlen, gpg_strerror (err));
 		  gcry_cipher_close (hd);
 		  goto err_out_free;
@@ -12637,8 +12727,8 @@ cipher_cbc_bulk_test (int cipher_algo)
     }
 
   /* Initialize ctx */
-  if (gcry_cipher_setkey (hd_one, key, keylen) ||
-      gcry_cipher_setkey (hd_cbc, key, keylen))
+  if (test_cipher_setkey (hd_one, key, keylen) ||
+      test_cipher_setkey (hd_cbc, key, keylen))
     {
       gcry_cipher_close (hd_one);
       gcry_cipher_close (hd_cbc);
@@ -12655,7 +12745,7 @@ cipher_cbc_bulk_test (int cipher_algo)
 
   /* CBC manually.  */
   buf_xor (ciphertext, iv, plaintext, blocksize);
-  err = gcry_cipher_encrypt (hd_one, ciphertext, blocksize,
+  err = test_cipher_encrypt (hd_one, ciphertext, blocksize,
                              ciphertext, blocksize);
   if (err)
     {
@@ -12668,7 +12758,7 @@ cipher_cbc_bulk_test (int cipher_algo)
   memcpy (iv, ciphertext, blocksize);
 
   /* CBC decrypt.  */
-  err = gcry_cipher_setiv (hd_cbc, iv2, blocksize);
+  err = test_cipher_setiv (hd_cbc, iv2, blocksize);
   if (err)
     {
       gcry_cipher_close (hd_one);
@@ -12677,7 +12767,7 @@ cipher_cbc_bulk_test (int cipher_algo)
       fail ("%s-CBC-%d test failed (setiv fail)", cipher, blocksize * 8);
       return -1;
     }
-  err = gcry_cipher_decrypt (hd_cbc, plaintext2, blocksize * 1,
+  err = test_cipher_decrypt (hd_cbc, plaintext2, blocksize * 1,
                              ciphertext, blocksize * 1);
   if (err)
     {
@@ -12727,7 +12817,7 @@ cipher_cbc_bulk_test (int cipher_algo)
   for (i = 0; i < nblocks * blocksize; i+=blocksize)
     {
       buf_xor (&ciphertext[i], iv, &plaintext[i], blocksize);
-      err = gcry_cipher_encrypt (hd_one, &ciphertext[i], blocksize,
+      err = test_cipher_encrypt (hd_one, &ciphertext[i], blocksize,
                                  &ciphertext[i], blocksize);
       if (err)
         {
@@ -12741,7 +12831,7 @@ cipher_cbc_bulk_test (int cipher_algo)
     }
 
   /* Decrypt using bulk CBC and compare result.  */
-  err = gcry_cipher_setiv (hd_cbc, iv2, blocksize);
+  err = test_cipher_setiv (hd_cbc, iv2, blocksize);
   if (err)
     {
       gcry_cipher_close (hd_one);
@@ -12750,7 +12840,7 @@ cipher_cbc_bulk_test (int cipher_algo)
       fail ("%s-CBC-%d test failed (setiv fail)", cipher, blocksize * 8);
       return -1;
     }
-  err = gcry_cipher_decrypt (hd_cbc, plaintext2, blocksize * nblocks,
+  err = test_cipher_decrypt (hd_cbc, plaintext2, blocksize * nblocks,
                              ciphertext, blocksize * nblocks);
   if (err)
     {
@@ -12877,8 +12967,8 @@ cipher_cfb_bulk_test (int cipher_algo)
     }
 
   /* Initialize ctx */
-  if (gcry_cipher_setkey (hd_one, key, keylen) ||
-      gcry_cipher_setkey (hd_cfb, key, keylen))
+  if (test_cipher_setkey (hd_one, key, keylen) ||
+      test_cipher_setkey (hd_cfb, key, keylen))
     {
       gcry_cipher_close (hd_one);
       gcry_cipher_close (hd_cfb);
@@ -12894,7 +12984,7 @@ cipher_cfb_bulk_test (int cipher_algo)
     plaintext[i] = i;
 
   /* CFB manually.  */
-  err = gcry_cipher_encrypt (hd_one, ciphertext, blocksize, iv, blocksize);
+  err = test_cipher_encrypt (hd_one, ciphertext, blocksize, iv, blocksize);
   if (err)
     {
       gcry_cipher_close (hd_one);
@@ -12906,7 +12996,7 @@ cipher_cfb_bulk_test (int cipher_algo)
   buf_xor_2dst (iv, ciphertext, plaintext, blocksize);
 
   /* CFB decrypt.  */
-  err = gcry_cipher_setiv (hd_cfb, iv2, blocksize);
+  err = test_cipher_setiv (hd_cfb, iv2, blocksize);
   if (err)
     {
       gcry_cipher_close (hd_one);
@@ -12915,7 +13005,7 @@ cipher_cfb_bulk_test (int cipher_algo)
       fail ("%s-CFB-%d test failed (setiv fail)", cipher, blocksize * 8);
       return -1;
     }
-  err = gcry_cipher_decrypt (hd_cfb, plaintext2, blocksize * 1,
+  err = test_cipher_decrypt (hd_cfb, plaintext2, blocksize * 1,
                              ciphertext, blocksize * 1);
   if (err)
     {
@@ -12965,7 +13055,7 @@ cipher_cfb_bulk_test (int cipher_algo)
   /* Create CFB ciphertext manually.  */
   for (i = 0; i < nblocks * blocksize; i+=blocksize)
     {
-      err = gcry_cipher_encrypt (hd_one, &ciphertext[i], blocksize,
+      err = test_cipher_encrypt (hd_one, &ciphertext[i], blocksize,
                                  iv, blocksize);
       if (err)
         {
@@ -12979,7 +13069,7 @@ cipher_cfb_bulk_test (int cipher_algo)
     }
 
   /* Decrypt using bulk CBC and compare result.  */
-  err = gcry_cipher_setiv (hd_cfb, iv2, blocksize);
+  err = test_cipher_setiv (hd_cfb, iv2, blocksize);
   if (err)
     {
       gcry_cipher_close (hd_one);
@@ -12988,7 +13078,7 @@ cipher_cfb_bulk_test (int cipher_algo)
       fail ("%s-CFB-%d test failed (setiv fail)", cipher, blocksize * 8);
       return -1;
     }
-  err = gcry_cipher_decrypt (hd_cfb, plaintext2, blocksize * nblocks,
+  err = test_cipher_decrypt (hd_cfb, plaintext2, blocksize * nblocks,
                              ciphertext, blocksize * nblocks);
   if (err)
     {
@@ -13107,8 +13197,8 @@ cipher_ctr_bulk_test (int cipher_algo)
     }
 
   /* Initialize ctx */
-  if (gcry_cipher_setkey (hd_one, key, keylen) ||
-      gcry_cipher_setkey (hd_ctr, key, keylen))
+  if (test_cipher_setkey (hd_one, key, keylen) ||
+      test_cipher_setkey (hd_ctr, key, keylen))
     {
       gcry_cipher_close (hd_one);
       gcry_cipher_close (hd_ctr);
@@ -13123,7 +13213,7 @@ cipher_ctr_bulk_test (int cipher_algo)
     plaintext[i] = i;
 
   /* CTR manually.  */
-  err = gcry_cipher_encrypt (hd_one, ciphertext, blocksize, iv, blocksize);
+  err = test_cipher_encrypt (hd_one, ciphertext, blocksize, iv, blocksize);
   if (err)
     {
       gcry_cipher_close (hd_one);
@@ -13142,7 +13232,7 @@ cipher_ctr_bulk_test (int cipher_algo)
     }
 
   memset (iv2, 0xff, blocksize);
-  err = gcry_cipher_setctr (hd_ctr, iv2, blocksize);
+  err = test_cipher_setctr (hd_ctr, iv2, blocksize);
   if (err)
     {
       gcry_cipher_close (hd_one);
@@ -13151,7 +13241,7 @@ cipher_ctr_bulk_test (int cipher_algo)
       fail ("%s-CTR-%d test failed (setiv fail)", cipher, blocksize * 8);
       return -1;
     }
-  err = gcry_cipher_encrypt (hd_ctr, plaintext2, blocksize * 1,
+  err = test_cipher_encrypt (hd_ctr, plaintext2, blocksize * 1,
                              ciphertext, blocksize * 1);
   if (err)
     {
@@ -13209,7 +13299,7 @@ cipher_ctr_bulk_test (int cipher_algo)
   /* Create CTR ciphertext manually.  */
   for (i = 0; i < blocksize * nblocks; i+=blocksize)
     {
-      err = gcry_cipher_encrypt (hd_one, &ciphertext[i], blocksize,
+      err = test_cipher_encrypt (hd_one, &ciphertext[i], blocksize,
                                  iv, blocksize);
       if (err)
         {
@@ -13230,7 +13320,7 @@ cipher_ctr_bulk_test (int cipher_algo)
         }
     }
 
-  err = gcry_cipher_setctr (hd_ctr, iv2, blocksize);
+  err = test_cipher_setctr (hd_ctr, iv2, blocksize);
   if (err)
     {
       gcry_cipher_close (hd_one);
@@ -13239,7 +13329,7 @@ cipher_ctr_bulk_test (int cipher_algo)
       fail ("%s-CTR-%d test failed (setiv fail)", cipher, blocksize * 8);
       return -1;
     }
-  err = gcry_cipher_encrypt (hd_ctr, ciphertext2, blocksize * nblocks,
+  err = test_cipher_encrypt (hd_ctr, ciphertext2, blocksize * nblocks,
                              plaintext2, blocksize * nblocks);
   if (err)
     {
@@ -13294,7 +13384,7 @@ cipher_ctr_bulk_test (int cipher_algo)
       /* Create CTR ciphertext manually.  */
       for (i = 0; i < blocksize * nblocks; i+=blocksize)
 	{
-	  err = gcry_cipher_encrypt (hd_one, &ciphertext[i], blocksize,
+	  err = test_cipher_encrypt (hd_one, &ciphertext[i], blocksize,
 				    iv, blocksize);
 	  if (err)
 	    {
@@ -13321,7 +13411,7 @@ cipher_ctr_bulk_test (int cipher_algo)
       iv2[0] = iv2[1] = 0;
       iv2[2] = 0x07;
 
-      err = gcry_cipher_setctr (hd_ctr, iv2, blocksize);
+      err = test_cipher_setctr (hd_ctr, iv2, blocksize);
       if (err)
 	{
 	  gcry_cipher_close (hd_one);
@@ -13330,7 +13420,7 @@ cipher_ctr_bulk_test (int cipher_algo)
 	  fail ("%s-CTR-%d test failed (setiv fail)", cipher, blocksize * 8);
 	  return -1;
 	}
-      err = gcry_cipher_decrypt (hd_ctr, plaintext2, blocksize * nblocks,
+      err = test_cipher_decrypt (hd_ctr, plaintext2, blocksize * nblocks,
 				 ciphertext, blocksize * nblocks);
       if (err)
 	{
@@ -13620,11 +13710,11 @@ check_one_md (int algo, const char *data, int len, const char *expect, int elen,
   if (key && klen)
     {
       clutter_vector_registers();
-      err = gcry_md_setkey (hd, key, klen);
+      err = test_md_setkey (hd, key, klen);
       if (err)
 	{
 	  gcry_md_close (hd);
-	  fail ("algo %d, gcry_md_setkey failed: %s\n", algo, gpg_strerror (err));
+	  fail ("algo %d, test_md_setkey failed: %s\n", algo, gpg_strerror (err));
 	  return;
 	}
     }
@@ -13648,12 +13738,12 @@ check_one_md (int algo, const char *data, int len, const char *expect, int elen,
       if (key && klen)
 	{
 	  clutter_vector_registers();
-	  err = gcry_md_setkey (hd2, key, klen);
+	  err = test_md_setkey (hd2, key, klen);
 	  if (err)
 	    {
 	      gcry_md_close (hd);
 	      gcry_md_close (hd2);
-	      fail ("algo %d, gcry_md_setkey failed: %s\n", algo, gpg_strerror (err));
+	      fail ("algo %d, test_md_setkey failed: %s\n", algo, gpg_strerror (err));
 	      return;
 	    }
 	}
@@ -13667,9 +13757,9 @@ check_one_md (int algo, const char *data, int len, const char *expect, int elen,
 	  gcry_md_reset (hd2);
 
 	  clutter_vector_registers();
-          gcry_md_write (hd, buf, i);
+          test_md_write (hd, buf, i);
 	  for (j = 0; j < i; j++)
-	    gcry_md_write (hd2, &buf[j], 1);
+	    test_md_write (hd2, &buf[j], 1);
 
 	  clutter_vector_registers();
 	  p1 = gcry_md_read (hd, algo);
@@ -13733,7 +13823,7 @@ check_one_md (int algo, const char *data, int len, const char *expect, int elen,
 	    fillbuf_count(aaa, piecelen, 1000 * 1000 - left);
 
 	  clutter_vector_registers();
-          gcry_md_write (hd, aaa, piecelen);
+          test_md_write (hd, aaa, piecelen);
 
           left -= piecelen;
         }
@@ -13750,7 +13840,7 @@ check_one_md (int algo, const char *data, int len, const char *expect, int elen,
 	    fillbuf_count(aaa, piecelen, 1000 * 1000 - left);
 
 	  clutter_vector_registers();
-          gcry_md_write (hd, aaa, piecelen);
+          test_md_write (hd, aaa, piecelen);
 
           left -= piecelen;
 
@@ -13763,7 +13853,7 @@ check_one_md (int algo, const char *data, int len, const char *expect, int elen,
   else
     {
       clutter_vector_registers();
-      gcry_md_write (hd, data, len);
+      test_md_write (hd, data, len);
     }
 
   clutter_vector_registers();
@@ -13798,7 +13888,7 @@ check_one_md (int algo, const char *data, int len, const char *expect, int elen,
       /* Write after final/read is allowed for timing attack mitigation
        * purposes. Try writing and see if we catch fire. */
       clutter_vector_registers();
-      gcry_md_write (hd2, buf, sizeof(buf));
+      test_md_write (hd2, buf, sizeof(buf));
     }
   else
     {
@@ -13890,7 +13980,7 @@ check_one_md (int algo, const char *data, int len, const char *expect, int elen,
 	      clutter_vector_registers();
 	      err = gcry_md_extract(hd, algo, buf, 1000);
 	      if (!err)
-		gcry_md_write(crc1, buf, 1000);
+		test_md_write(crc1, buf, 1000);
 	    }
 	  if (err)
 	    {
@@ -13913,7 +14003,7 @@ check_one_md (int algo, const char *data, int len, const char *expect, int elen,
 	      clutter_vector_registers();
 	      err = gcry_md_extract (hd2, algo, buf, piecelen);
 	      if (!err)
-		gcry_md_write(crc2, buf, piecelen);
+		test_md_write(crc2, buf, piecelen);
 	      if (err)
 		{
 		  fail ("algo %d, gcry_md_extract failed: %s\n", algo,
@@ -15557,8 +15647,8 @@ check_digests (void)
         }
 
       /* Hash 62 byes in chunks.  */
-      gcry_md_write (hd, "1234567890", 10);
-      gcry_md_write (hd, "1234567890123456789012345678901234567890123456789012",
+      test_md_write (hd, "1234567890", 10);
+      test_md_write (hd, "1234567890123456789012345678901234567890123456789012",
                      52);
 
       p = gcry_md_read (hd, algo);
@@ -15608,7 +15698,7 @@ check_one_hmac (int algo, const char *data, int datalen,
       return;
     }
 
-  err = gcry_md_setkey( hd, key, keylen );
+  err = test_md_setkey( hd, key, keylen );
   if (err)
     {
       if (in_fips_mode)
@@ -15622,7 +15712,7 @@ check_one_hmac (int algo, const char *data, int datalen,
       return;
     }
 
-  gcry_md_write (hd, data, datalen);
+  test_md_write (hd, data, datalen);
 
   err = gcry_md_copy (&hd2, hd);
 

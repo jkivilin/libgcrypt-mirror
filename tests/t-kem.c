@@ -33,6 +33,40 @@
 
 static int in_fips_mode;
 
+static gcry_error_t
+test_kem_encap (int algo, const void *pubkey, size_t pubkey_len,
+		void *ciphertext, size_t ciphertext_len, void *shared,
+		size_t shared_len, const void *optional,
+		size_t optional_len)
+{
+  gcry_error_t ret;
+  mark_secret_mem(pubkey, pubkey_len);
+  mark_secret_mem(optional, optional_len);
+  ret = gcry_kem_encap(algo, pubkey, pubkey_len, ciphertext, ciphertext_len,
+		       shared, shared_len, optional, optional_len);
+  unmark_secret_mem(optional, optional_len);
+  unmark_secret_mem(pubkey, pubkey_len);
+  return ret;
+}
+
+static gcry_error_t
+test_kem_decap (int algo, const void *seckey, size_t seckey_len,
+		const void *ciphertext, size_t ciphertext_len,
+		void *shared, size_t shared_len, const void *optional,
+		size_t optional_len)
+{
+  gcry_error_t ret;
+  mark_secret_mem(seckey, seckey_len);
+  mark_secret_mem(ciphertext, ciphertext_len);
+  mark_secret_mem(optional, optional_len);
+  ret = gcry_kem_decap(algo, seckey, seckey_len, ciphertext, ciphertext_len,
+		       shared, shared_len, optional, optional_len);
+  unmark_secret_mem(optional, optional_len);
+  unmark_secret_mem(ciphertext, ciphertext_len);
+  unmark_secret_mem(seckey, seckey_len);
+  return ret;
+}
+
 static void
 test_kem_sntrup761 (int testno)
 {
@@ -55,7 +89,7 @@ test_kem_sntrup761 (int testno)
       return;
     }
 
-  err = gcry_kem_encap (GCRY_KEM_SNTRUP761,
+  err = test_kem_encap (GCRY_KEM_SNTRUP761,
                         pubkey, GCRY_KEM_SNTRUP761_PUBKEY_LEN,
                         ciphertext, GCRY_KEM_SNTRUP761_ENCAPS_LEN,
                         key1, GCRY_KEM_SNTRUP761_SHARED_LEN,
@@ -66,7 +100,7 @@ test_kem_sntrup761 (int testno)
       return;
     }
 
-  err = gcry_kem_decap (GCRY_KEM_SNTRUP761,
+  err = test_kem_decap (GCRY_KEM_SNTRUP761,
                         seckey, GCRY_KEM_SNTRUP761_SECKEY_LEN,
                         ciphertext, GCRY_KEM_SNTRUP761_ENCAPS_LEN,
                         key2, GCRY_KEM_SNTRUP761_SHARED_LEN,
@@ -116,7 +150,7 @@ test_kem_mceliece6688128f (int testno)
       return;
     }
 
-  err = gcry_kem_encap (GCRY_KEM_CM6688128F,
+  err = test_kem_encap (GCRY_KEM_CM6688128F,
 			pubkey, GCRY_KEM_CM6688128F_PUBKEY_LEN,
 			ciphertext, GCRY_KEM_CM6688128F_ENCAPS_LEN,
 			key1, GCRY_KEM_CM6688128F_SHARED_LEN,
@@ -127,7 +161,7 @@ test_kem_mceliece6688128f (int testno)
       return;
     }
 
-  err = gcry_kem_decap (GCRY_KEM_CM6688128F,
+  err = test_kem_decap (GCRY_KEM_CM6688128F,
 			seckey, GCRY_KEM_CM6688128F_SECKEY_LEN,
 			ciphertext, GCRY_KEM_CM6688128F_ENCAPS_LEN,
 			key2, GCRY_KEM_CM6688128F_SHARED_LEN,
@@ -178,7 +212,7 @@ test_kem_mlkem512 (int testno)
       return;
     }
 
-  err = gcry_kem_encap (GCRY_KEM_MLKEM512,
+  err = test_kem_encap (GCRY_KEM_MLKEM512,
                         pubkey, GCRY_KEM_MLKEM512_PUBKEY_LEN,
                         ciphertext, GCRY_KEM_MLKEM512_ENCAPS_LEN,
                         key1, GCRY_KEM_MLKEM512_SHARED_LEN,
@@ -189,7 +223,7 @@ test_kem_mlkem512 (int testno)
       return;
     }
 
-  err = gcry_kem_decap (GCRY_KEM_MLKEM512,
+  err = test_kem_decap (GCRY_KEM_MLKEM512,
                         seckey, GCRY_KEM_MLKEM512_SECKEY_LEN,
                         ciphertext, GCRY_KEM_MLKEM512_ENCAPS_LEN,
                         key2, GCRY_KEM_MLKEM512_SHARED_LEN,
@@ -238,7 +272,7 @@ test_kem_mlkem768 (int testno)
       return;
     }
 
-  err = gcry_kem_encap (GCRY_KEM_MLKEM768,
+  err = test_kem_encap (GCRY_KEM_MLKEM768,
                         pubkey, GCRY_KEM_MLKEM768_PUBKEY_LEN,
                         ciphertext, GCRY_KEM_MLKEM768_ENCAPS_LEN,
                         key1, GCRY_KEM_MLKEM768_SHARED_LEN,
@@ -249,7 +283,7 @@ test_kem_mlkem768 (int testno)
       return;
     }
 
-  err = gcry_kem_decap (GCRY_KEM_MLKEM768,
+  err = test_kem_decap (GCRY_KEM_MLKEM768,
                         seckey, GCRY_KEM_MLKEM768_SECKEY_LEN,
                         ciphertext, GCRY_KEM_MLKEM768_ENCAPS_LEN,
                         key2, GCRY_KEM_MLKEM768_SHARED_LEN,
@@ -298,7 +332,7 @@ test_kem_mlkem1024 (int testno)
       return;
     }
 
-  err = gcry_kem_encap (GCRY_KEM_MLKEM1024,
+  err = test_kem_encap (GCRY_KEM_MLKEM1024,
                         pubkey, GCRY_KEM_MLKEM1024_PUBKEY_LEN,
                         ciphertext, GCRY_KEM_MLKEM1024_ENCAPS_LEN,
                         key1, GCRY_KEM_MLKEM1024_SHARED_LEN,
@@ -309,7 +343,7 @@ test_kem_mlkem1024 (int testno)
       return;
     }
 
-  err = gcry_kem_decap (GCRY_KEM_MLKEM1024,
+  err = test_kem_decap (GCRY_KEM_MLKEM1024,
                         seckey, GCRY_KEM_MLKEM1024_SECKEY_LEN,
                         ciphertext, GCRY_KEM_MLKEM1024_ENCAPS_LEN,
                         key2, GCRY_KEM_MLKEM1024_SHARED_LEN,
@@ -369,7 +403,7 @@ test_kem_raw_x25519 (int testno)
       return;
     }
 
-  err = gcry_kem_encap (GCRY_KEM_RAW_X25519,
+  err = test_kem_encap (GCRY_KEM_RAW_X25519,
                         pubkey, GCRY_KEM_ECC_X25519_PUBKEY_LEN,
                         ciphertext, GCRY_KEM_ECC_X25519_ENCAPS_LEN,
                         key1, GCRY_KEM_RAW_X25519_SHARED_LEN,
@@ -380,7 +414,7 @@ test_kem_raw_x25519 (int testno)
       return;
     }
 
-  err = gcry_kem_decap (GCRY_KEM_RAW_X25519,
+  err = test_kem_decap (GCRY_KEM_RAW_X25519,
                         seckey, GCRY_KEM_ECC_X25519_SECKEY_LEN,
                         ciphertext, GCRY_KEM_ECC_X25519_ENCAPS_LEN,
                         key2, GCRY_KEM_RAW_X25519_SHARED_LEN,
@@ -439,7 +473,7 @@ test_kem_dhkem_x25519 (int testno)
       return;
     }
 
-  err = gcry_kem_encap (GCRY_KEM_DHKEM25519,
+  err = test_kem_encap (GCRY_KEM_DHKEM25519,
                         pubkey, GCRY_KEM_DHKEM25519_PUBKEY_LEN,
                         ciphertext, GCRY_KEM_DHKEM25519_ENCAPS_LEN,
                         key1, GCRY_KEM_DHKEM25519_SHARED_LEN,
@@ -450,7 +484,7 @@ test_kem_dhkem_x25519 (int testno)
       return;
     }
 
-  err = gcry_kem_decap (GCRY_KEM_DHKEM25519,
+  err = test_kem_decap (GCRY_KEM_DHKEM25519,
                         seckey, GCRY_KEM_DHKEM25519_SECKEY_LEN,
                         ciphertext, GCRY_KEM_DHKEM25519_ENCAPS_LEN,
                         key2, GCRY_KEM_DHKEM25519_SHARED_LEN,
