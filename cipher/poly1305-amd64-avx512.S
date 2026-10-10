@@ -1401,12 +1401,12 @@ ELF(.size _gcry_poly1305_avx512_consts,.-_gcry_poly1305_avx512_consts)
 	vpaddq  xmm13, xmm13, xmm0; \
 	\
 	/* ; Put together A */ \
+	/* ; First limb can exceed 44 bits after reduction, add with carry */ \
 	vmovq   A0, xmm13; \
 	\
 	vmovq   T0, xmm14; \
 	mov     T1, T0; \
 	shl     T1, 44; \
-	or      A0, T1; \
 	\
 	shr     T0, 20; \
 	vmovq   A2, xmm15; \
@@ -1414,6 +1414,10 @@ ELF(.size _gcry_poly1305_avx512_consts,.-_gcry_poly1305_avx512_consts)
 	shl     A1, 24; \
 	or      A1, T0; \
 	shr     A2, 40; \
+	\
+	add     A0, T1; \
+	adc     A1, 0; \
+	adc     A2, 0; \
 	\
 	/* ; Clear powers of R */ \
 	vpxorq  zmm0, zmm0, zmm0; \
