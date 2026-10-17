@@ -860,11 +860,15 @@ AC_SEARCH_LIBS(setsockopt, [socket], ,
 	[AC_SEARCH_LIBS(setsockopt, [socket], , , [-lnsl])])
 AC_SEARCH_LIBS(setsockopt, [nsl])
 
+# bench-slope needs sqrt.
+LT_LIB_M
+
 ##################################
 #### Checks for header files. ####
 ##################################
 
 AC_CHECK_HEADERS(unistd.h sys/auxv.h sys/random.h sys/sysctl.h)
+AC_CHECK_HEADERS(linux/perf_event.h)
 
 
 ##########################################

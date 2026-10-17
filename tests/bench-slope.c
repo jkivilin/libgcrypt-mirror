@@ -27,6 +27,16 @@
 #include <assert.h>
 #include <float.h>
 #include <time.h>
+#include <math.h>
+#ifdef HAVE_LINUX_PERF_EVENT_H
+# include <stdint.h>
+# include <unistd.h>
+# include <linux/perf_event.h>
+# include <sys/syscall.h>
+# ifdef SYS_perf_event_open
+#  define USE_PERF_CYCLES 1
+# endif
+#endif
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -73,7 +83,7 @@ static char *current_mode_name;
 /* Currently used CPU Ghz (either user input or auto-detected. */
 static double bench_ghz;
 
-/* Current accuracy of auto-detected CPU Ghz. */
+/* Relative accuracy of auto-detected CPU Ghz. */
 static double bench_ghz_diff;
 
 static int in_fips_mode;
@@ -100,6 +110,10 @@ static unsigned int buf_start_size = BUF_START_SIZE;
 
 /* Target accuracy for auto-detected CPU Ghz. */
 #define AUTO_GHZ_TARGET_DIFF		(5e-5)
+
+/* Target relative standard error for CPU Ghz from cycle counter. */
+#define AUTO_GHZ_CYCLES_TARGET_ERR	(1e-3)
+#define AUTO_GHZ_CYCLES_MAX_TRIES	5
 
 /**************************************************** High-resolution timers. */
 
@@ -279,10 +293,12 @@ safe_div (double x, double y)
 }
 
 
+/* Least squares fit of a line. *slope_stderr, if given, is set to the
+ * standard error of the returned slope. */
 static double
 get_slope (double (*const get_x) (unsigned int idx, void *priv),
 	   void *get_x_priv, double y_points[], unsigned int npoints,
-	   double *overhead)
+	   double *overhead, double *slope_stderr)
 {
   double sumx, sumy, sumx2, sumy2, sumxy;
   unsigned int i;
@@ -311,11 +327,26 @@ get_slope (double (*const get_x) (unsigned int idx, void *priv),
     }
 
   b = safe_div(npoints * sumxy - sumx * sumy, npoints * sumx2 - sumx * sumx);
+  a = safe_div(sumy - b * sumx, npoints);
 
   if (overhead)
+    *overhead = a;		/* nsecs */
+
+  if (slope_stderr)
     {
-      a = safe_div(sumy - b * sumx, npoints);
-      *overhead = a;		/* nsecs */
+      double sres = 0;
+
+      *slope_stderr = 0;
+      if (npoints > 2)
+	{
+	  for (i = 0; i < npoints; i++)
+	    {
+	      double r = y_points[i] - (a + b * get_x (i, get_x_priv));
+	      sres += r * r;
+	    }
+	  *slope_stderr = sqrt (safe_div (sres / (npoints - 2),
+					  sumx2 - sumx * sumx / npoints));
+	}
     }
 
   return b;			/* nsecs per byte */
@@ -359,6 +390,286 @@ double_cmp (const void *_a, const void *_b)
 }
 
 
+/******************************************************** CPU cycle counter. */
+
+/* The auto-ghz loop assumes one cycle latency for dependent integer
+ * instructions, which does not hold on POWER and IBM Z. Fitting cycles
+ * against time over the buffer sizes cancels the counter read cost. */
+
+#ifdef USE_PERF_CYCLES
+struct perf_counts
+{
+  uint64_t cycles;
+  uint64_t time_enabled;
+  uint64_t time_running;
+};
+
+struct perf_rep
+{
+  double nsecs;
+  double cycles;
+};
+
+static struct
+{
+  int fd;
+  int active;
+  int failed;
+  struct perf_counts start;
+  uint64_t rep_start;
+  unsigned int max_points, npoints;
+  unsigned int max_reps;
+  double *point_cycles;
+  double *point_nsecs;
+  struct perf_rep *reps;
+} perf_cycles = { -2, };
+
+static int
+perf_cycles_read (struct perf_counts *c)
+{
+  return read (perf_cycles.fd, c, sizeof (*c)) == sizeof (*c);
+}
+
+static int
+perf_cycles_available (void)
+{
+  struct perf_event_attr attr;
+
+  if (perf_cycles.fd != -2)
+    return perf_cycles.fd >= 0;
+
+  memset (&attr, 0, sizeof (attr));
+  attr.size = sizeof (attr);
+  attr.type = PERF_TYPE_HARDWARE;
+  attr.config = PERF_COUNT_HW_CPU_CYCLES;
+  attr.exclude_kernel = 1;
+  attr.exclude_hv = 1;
+  attr.read_format = PERF_FORMAT_TOTAL_TIME_ENABLED
+		     | PERF_FORMAT_TOTAL_TIME_RUNNING;
+
+  perf_cycles.fd = syscall (SYS_perf_event_open, &attr, 0, -1, -1, 0);
+  return perf_cycles.fd >= 0;
+}
+
+static void
+perf_cycles_disable (void)
+{
+  close (perf_cycles.fd);
+  perf_cycles.fd = -1;
+}
+
+static void
+perf_measurement_begin (unsigned int npoints, unsigned int nreps)
+{
+  perf_cycles.active = 0;
+  if (!perf_cycles_available ())
+    return;
+
+  if (npoints > perf_cycles.max_points)
+    {
+      free (perf_cycles.point_cycles);
+      free (perf_cycles.point_nsecs);
+      perf_cycles.point_cycles = calloc (npoints, sizeof (double));
+      perf_cycles.point_nsecs = calloc (npoints, sizeof (double));
+      perf_cycles.max_points = npoints;
+    }
+  if (nreps > perf_cycles.max_reps)
+    {
+      free (perf_cycles.reps);
+      perf_cycles.reps = calloc (nreps, sizeof (*perf_cycles.reps));
+      perf_cycles.max_reps = nreps;
+    }
+  if (!perf_cycles.point_cycles || !perf_cycles.point_nsecs
+      || !perf_cycles.reps)
+    {
+      perf_cycles.max_points = perf_cycles.max_reps = 0;
+      return;
+    }
+
+  if (!perf_cycles_read (&perf_cycles.start))
+    {
+      perf_cycles_disable ();
+      return;
+    }
+
+  perf_cycles.npoints = 0;
+  perf_cycles.failed = 0;
+  perf_cycles.active = 1;
+}
+
+static void
+perf_repetition_begin (void)
+{
+  struct perf_counts c;
+
+  if (!perf_cycles.active)
+    return;
+  if (!perf_cycles_read (&c))
+    {
+      perf_cycles.failed = 1;
+      return;
+    }
+  perf_cycles.rep_start = c.cycles;
+}
+
+static void
+perf_repetition_end (unsigned int rep)
+{
+  struct perf_counts c;
+
+  if (!perf_cycles.active)
+    return;
+  if (!perf_cycles_read (&c))
+    {
+      perf_cycles.failed = 1;
+      return;
+    }
+  perf_cycles.reps[rep].cycles = c.cycles - perf_cycles.rep_start;
+}
+
+static int
+perf_rep_cmp (const void *_a, const void *_b)
+{
+  const struct perf_rep *a, *b;
+
+  a = _a;
+  b = _b;
+
+  if (a->nsecs > b->nsecs)
+    return 1;
+  if (a->nsecs < b->nsecs)
+    return -1;
+  return 0;
+}
+
+/* Records the mean of the middle half of the repetitions ordered by time;
+ * nsecs[] holds the times of the repetitions in the order they were run. */
+static void
+perf_measurement_point (const double *nsecs, unsigned int nreps)
+{
+  struct perf_rep *reps = perf_cycles.reps;
+  unsigned int i, lo, hi;
+  double cycles = 0, ns = 0;
+
+  if (!perf_cycles.active || perf_cycles.npoints >= perf_cycles.max_points)
+    return;
+
+  for (i = 0; i < nreps; i++)
+    reps[i].nsecs = nsecs[i];
+  qsort (reps, nreps, sizeof (*reps), perf_rep_cmp);
+
+  lo = nreps / 4;
+  hi = nreps - nreps / 4;
+  for (i = lo; i < hi; i++)
+    {
+      cycles += reps[i].cycles;
+      ns += reps[i].nsecs;
+    }
+
+  perf_cycles.point_cycles[perf_cycles.npoints] = cycles / (hi - lo);
+  perf_cycles.point_nsecs[perf_cycles.npoints] = ns / (hi - lo);
+  perf_cycles.npoints++;
+}
+
+static double
+perf_point_x (unsigned int idx, void *priv)
+{
+  const double *nsecs = priv;
+
+  return nsecs[idx];
+}
+
+/* Returns frequency in GHz and its relative standard error, or 0 if the
+ * counter did not count during the measurement. */
+static double
+perf_measurement_end (double *rel_err)
+{
+  unsigned int n = perf_cycles.npoints;
+  struct perf_counts end;
+  double ghz, ghz_stderr;
+
+  *rel_err = 0;
+  if (!perf_cycles.active)
+    return 0;
+  perf_cycles.active = 0;
+
+  if (perf_cycles.failed || !perf_cycles_read (&end))
+    {
+      perf_cycles_disable ();
+      return 0;
+    }
+
+  /* On hybrid CPUs the generic cycles event belongs to the PMU of one core
+   * type and does not count while running on the others; the counter may
+   * also be multiplexed with other events. */
+  if (end.time_running - perf_cycles.start.time_running
+      != end.time_enabled - perf_cycles.start.time_enabled)
+    {
+      perf_cycles_disable ();
+      return 0;
+    }
+
+  /* Counter runs but does not count, e.g. in some VMs. */
+  if (end.cycles == perf_cycles.start.cycles)
+    {
+      perf_cycles_disable ();
+      return 0;
+    }
+
+  if (n < 3)
+    return 0;
+
+  ghz = get_slope (&perf_point_x, perf_cycles.point_nsecs,
+		   perf_cycles.point_cycles, n, NULL, &ghz_stderr);
+  if (ghz <= 0)
+    return 0;
+
+  *rel_err = ghz_stderr / ghz;
+  return ghz;
+}
+#else
+static int
+perf_cycles_available (void)
+{
+  return 0;
+}
+
+static void
+perf_measurement_begin (unsigned int npoints, unsigned int nreps)
+{
+  (void)npoints;
+  (void)nreps;
+}
+
+static void
+perf_repetition_begin (void)
+{
+}
+
+static void
+perf_repetition_end (unsigned int rep)
+{
+  (void)rep;
+}
+
+static void
+perf_measurement_point (const double *nsecs, unsigned int nreps)
+{
+  (void)nsecs;
+  (void)nreps;
+}
+
+static double
+perf_measurement_end (double *rel_err)
+{
+  *rel_err = 0;
+  return 0;
+}
+#endif
+
+
+/********************************************************* Slope measurement. */
+
 double
 do_bench_obj_measurement (struct bench_obj *obj, void *buffer, size_t buflen,
 			  double *measurement_raw,
@@ -375,15 +686,19 @@ do_bench_obj_measurement (struct bench_obj *obj, void *buffer, size_t buflen,
 
   for (rep = 0; rep < num_repetitions; rep++)
     {
+      perf_repetition_begin ();
       get_nsec_time (&start);
 
       for (loop = 0; loop < loop_iterations; loop++)
 	do_run (obj, buffer, buflen);
 
       get_nsec_time (&end);
+      perf_repetition_end (rep);
 
       measurement_raw[rep] = get_time_nsec_diff (&start, &end);
     }
+
+  perf_measurement_point (measurement_raw, num_repetitions);
 
   /* Return median of repeated measurements. */
   qsort (measurement_raw, num_repetitions, sizeof (measurement_raw[0]),
@@ -433,9 +748,12 @@ adjust_loop_iterations_to_timer_accuracy (struct bench_obj *obj, void *buffer,
 }
 
 
-/* Benchmark and return linear regression slope in nanoseconds per byte.  */
+/* Benchmark and return linear regression slope in nanoseconds per byte.
+ * *cycles_ghz is set to the frequency measured with the cycle counter, or to
+ * 0 if not available. */
 double
-slope_benchmark (struct bench_obj *obj)
+slope_benchmark (struct bench_obj *obj, double *cycles_ghz,
+		 double *cycles_ghz_err)
 {
   unsigned int num_measurements;
   double *measurements = NULL;
@@ -446,6 +764,9 @@ slope_benchmark (struct bench_obj *obj)
   unsigned char *buffer;
   size_t cur_bufsize;
   int err;
+
+  *cycles_ghz = 0;
+  *cycles_ghz_err = 0;
 
   err = obj->ops->initialize (obj);
   if (err < 0)
@@ -482,6 +803,8 @@ slope_benchmark (struct bench_obj *obj)
 							      measurement_raw);
 
   /* Perform measurements */
+  if (auto_ghz)
+    perf_measurement_begin (num_measurements, obj->num_measure_repetitions);
   for (midx = 0, cur_bufsize = obj->min_bufsize;
        cur_bufsize <= obj->max_bufsize; cur_bufsize += obj->step_size, midx++)
     {
@@ -490,12 +813,13 @@ slope_benchmark (struct bench_obj *obj)
 				  loop_iterations);
       measurements[midx] /= loop_iterations;
     }
+  *cycles_ghz = perf_measurement_end (cycles_ghz_err);
 
   assert (midx == num_measurements);
 
   slope =
     get_slope (&get_bench_obj_point_x, obj, measurements, num_measurements,
-	       &overhead);
+	       &overhead, NULL);
 
   free (measurement_raw);
   free (measurements);
@@ -617,22 +941,150 @@ static struct bench_ops auto_ghz_detect_ops = {
 };
 
 
+#if defined(__s390x__) && defined(__linux__)
+/* IBM Z runs at fixed frequency, which the kernel reports.
+ * Returns 0 if not available. */
+static double
+get_cpuinfo_ghz (void)
+{
+  static double ghz = -1;
+  char line[256];
+  double mhz;
+  FILE *fp;
+
+  if (ghz >= 0)
+    return ghz;
+
+  ghz = 0;
+  fp = fopen ("/proc/cpuinfo", "r");
+  if (!fp)
+    return ghz;
+
+  while (fgets (line, sizeof (line), fp))
+    if (sscanf (line, "cpu MHz dynamic : %lf", &mhz) == 1 && mhz > 0)
+      {
+	ghz = mhz / 1000;
+	break;
+      }
+
+  fclose (fp);
+  return ghz;
+}
+#endif
+
 double
 get_auto_ghz (void)
 {
   struct bench_obj obj = { 0 };
   double nsecs_per_iteration;
-  double cycles_per_iteration;
+  double ghz, ghz_err;
 
   obj.ops = &auto_ghz_detect_ops;
 
-  nsecs_per_iteration = slope_benchmark (&obj);
+#if defined(__s390x__) && defined(__linux__)
+  if (!perf_cycles_available ())
+    {
+      ghz = get_cpuinfo_ghz ();
+      if (ghz > 0)
+	return ghz;
+    }
+#endif
 
-  cycles_per_iteration = nsecs_per_iteration * cpu_ghz;
+  nsecs_per_iteration = slope_benchmark (&obj, &ghz, &ghz_err);
+  if (nsecs_per_iteration <= 0)
+    return -1;
+  if (ghz > 0)
+    return ghz;
 
-  /* Adjust CPU Ghz so that cycles per iteration would give '1024.0'. */
+#if defined(__powerpc__) || defined(__s390__)
+  {
+    static int warned;
 
-  return safe_div(cpu_ghz * 1024, cycles_per_iteration);
+    if (!warned)
+      fprintf (stderr, PGM ": warning: CPU frequency auto-detection is not "
+	       "reliable on this architecture without access to the "
+	       "hardware cycle counter (see perf_event_paranoid).\n");
+    warned = 1;
+  }
+#endif
+
+  /* One iteration takes 1024 cycles. */
+  return 1024 / nsecs_per_iteration;
+}
+
+
+/* Measures frequency with the cycle counter during the benchmark itself.
+ * Sets bench_ghz to 0 if the counter did not count. */
+static double
+cycles_ghz_slope_benchmark (struct bench_obj *obj)
+{
+  unsigned int try_count = 0;
+  double ghz, ghz_err;
+  double ret;
+  double best_ret = -1, best_ghz = 0, best_ghz_err = 0;
+
+  /* Bring the CPU up to its operating frequency first. */
+  get_auto_ghz ();
+
+  do
+    {
+      ret = slope_benchmark (obj, &ghz, &ghz_err);
+      if (ret > 0 && ghz > 0 && (best_ret <= 0 || ghz_err < best_ghz_err))
+	{
+	  best_ret = ret;
+	  best_ghz = ghz;
+	  best_ghz_err = ghz_err;
+	}
+    }
+  while ((ret <= 0 || ghz_err > AUTO_GHZ_CYCLES_TARGET_ERR) && ghz > 0
+	 && ++try_count < AUTO_GHZ_CYCLES_MAX_TRIES);
+
+  bench_ghz = best_ghz;
+  bench_ghz_diff = best_ghz_err;
+  return best_ret;
+}
+
+
+/* Detects frequency before and after the benchmark, repeating until they
+ * match. */
+static double
+separate_ghz_slope_benchmark (struct bench_obj *obj)
+{
+  double target_diff = AUTO_GHZ_TARGET_DIFF;
+  double cpu_auto_ghz_before;
+  double cpu_auto_ghz_after;
+  double nsecs_per_iteration;
+  double ghz, ghz_err;
+  unsigned int try_count = 0;
+  double diff;
+
+  do
+    {
+      /* Repeat measurement until CPU turbo frequency has stabilized. */
+
+      if ((++try_count % 4) == 0)
+	{
+	  /* Too much frequency instability on the system, relax target
+	   * accuracy. */
+	  target_diff *= 2;
+	}
+
+      cpu_auto_ghz_before = get_auto_ghz ();
+
+      nsecs_per_iteration = slope_benchmark (obj, &ghz, &ghz_err);
+
+      cpu_auto_ghz_after = get_auto_ghz ();
+
+      diff = 1.0 - safe_div(cpu_auto_ghz_before, cpu_auto_ghz_after);
+      diff = diff < 0 ? -diff : diff;
+    }
+  while ((nsecs_per_iteration <= 0 || cpu_auto_ghz_before <= 0
+	  || cpu_auto_ghz_after <= 0 || diff > target_diff)
+	 && try_count < 1000);
+
+  bench_ghz = (cpu_auto_ghz_before + cpu_auto_ghz_after) / 2;
+  bench_ghz_diff = diff;
+  return nsecs_per_iteration;
 }
 
 
@@ -640,6 +1092,7 @@ double
 do_slope_benchmark (struct bench_obj *obj)
 {
   unsigned int try_count = 0;
+  double ghz, ghz_err;
   double ret;
 
   if (!auto_ghz)
@@ -648,53 +1101,23 @@ do_slope_benchmark (struct bench_obj *obj)
 
       do
         {
-	  ret = slope_benchmark (obj);
+	  ret = slope_benchmark (obj, &ghz, &ghz_err);
         }
       while (ret <= 0 && try_count++ <= 4);
 
       bench_ghz = cpu_ghz;
       bench_ghz_diff = 0;
+      return ret;
     }
-  else
+
+  if (perf_cycles_available ())
     {
-      double target_diff = AUTO_GHZ_TARGET_DIFF;
-      double cpu_auto_ghz_before;
-      double cpu_auto_ghz_after;
-      double nsecs_per_iteration;
-      double diff;
-
-      /* Perform measurement with CPU frequency autodetection. */
-
-      do
-        {
-          /* Repeat measurement until CPU turbo frequency has stabilized. */
-
-	  if ((++try_count % 4) == 0)
-	    {
-	      /* Too much frequency instability on the system, relax target
-	       * accuracy. */
-	      target_diff *= 2;
-	    }
-
-          cpu_auto_ghz_before = get_auto_ghz ();
-
-          nsecs_per_iteration = slope_benchmark (obj);
-
-          cpu_auto_ghz_after = get_auto_ghz ();
-
-          diff = 1.0 - safe_div(cpu_auto_ghz_before, cpu_auto_ghz_after);
-          diff = diff < 0 ? -diff : diff;
-        }
-      while ((nsecs_per_iteration <= 0 || diff > target_diff)
-	     && try_count < 1000);
-
-      ret = nsecs_per_iteration;
-
-      bench_ghz = (cpu_auto_ghz_before + cpu_auto_ghz_after) / 2;
-      bench_ghz_diff = diff;
+      ret = cycles_ghz_slope_benchmark (obj);
+      if (ret > 0 && bench_ghz > 0)
+	return ret;
     }
 
-  return ret;
+  return separate_ghz_slope_benchmark (obj);
 }
 
 
@@ -739,10 +1162,10 @@ bench_print_result_csv (double nsecs_per_byte)
       cycles_per_byte = nsecs_per_byte * bench_ghz;
       double_to_str (cpbyte_buf, sizeof (cpbyte_buf), cycles_per_byte);
       double_to_str (mhz_buf, sizeof (mhz_buf), bench_ghz * 1000);
-      if (auto_ghz && bench_ghz_diff * 1000 >= 1)
+      if (auto_ghz && bench_ghz_diff * bench_ghz * 1000 >= 1)
 	{
 	  snprintf(mhz_diff_buf, sizeof(mhz_diff_buf), ",%.0f,Mhz-diff",
-		   bench_ghz_diff * 1000);
+		   bench_ghz_diff * bench_ghz * 1000);
 	}
     }
 
@@ -795,10 +1218,10 @@ bench_print_result_std (double nsecs_per_byte)
       cycles_per_byte = nsecs_per_byte * bench_ghz;
       double_to_str (cpbyte_buf, sizeof (cpbyte_buf), cycles_per_byte);
       double_to_str (mhz_buf, sizeof (mhz_buf), bench_ghz * 1000);
-      if (auto_ghz && bench_ghz_diff * 1000 >= 0.5)
+      if (auto_ghz && bench_ghz_diff * bench_ghz * 1000 >= 0.5)
 	{
 	  snprintf(mhz_diff_buf, sizeof(mhz_diff_buf), "±%.0f",
-		   bench_ghz_diff * 1000);
+		   bench_ghz_diff * bench_ghz * 1000);
 	}
     }
   else
