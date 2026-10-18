@@ -4141,6 +4141,7 @@ if test "$found" = "1" ; then
       riscv64-*-*)
          # Build with the RISC-V vector implementation
          GCRYPT_ASM_DIGESTS="$GCRYPT_ASM_DIGESTS crc-riscv-zbb-zbc.lo"
+         GCRYPT_ASM_DIGESTS="$GCRYPT_ASM_DIGESTS crc-riscv-zvbc.lo"
       ;;
    esac
 fi
