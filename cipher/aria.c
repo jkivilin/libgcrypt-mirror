@@ -518,6 +518,9 @@ _gcry_aria_vaes_avx2_ctr_crypt_blk32(const void *ctx, byte *out,
 #endif /* USE_VAES_AVX2 */
 
 #ifdef USE_GFNI_AVX2
+extern void
+_gcry_aria_gfni_avx2_crypt_blk1(const void *ctx, byte *out, const byte *in,
+				const void *key) ASM_FUNC_ABI;
 extern unsigned int
 _gcry_aria_gfni_avx2_ecb_crypt_blk32(const void *ctx, byte *out,
 				     const byte *in,
@@ -569,6 +572,9 @@ aria_avx2_ctr_crypt_blk32(const ARIA_context *ctx, byte *out, const byte *in,
 #endif /* USE_AESNI_AVX2 */
 
 #ifdef USE_GFNI_AVX512
+extern void
+_gcry_aria_gfni_avx512_crypt_blk1(const void *ctx, byte *out, const byte *in,
+				  const void *key) ASM_FUNC_ABI;
 extern unsigned int
 _gcry_aria_gfni_avx512_ecb_crypt_blk64(const void *ctx, byte *out,
 				       const byte *in,
@@ -964,6 +970,22 @@ aria_set_decrypt_key(ARIA_context *ctx)
     }
 }
 
+/* Returns true if aria_crypt uses sbox tables. */
+static inline int
+aria_crypt_uses_sboxes(ARIA_context *ctx)
+{
+#ifdef USE_GFNI_AVX512
+  if (ctx->use_gfni_avx512)
+    return 0;
+#endif
+#ifdef USE_GFNI_AVX2
+  if (ctx->use_gfni_avx2)
+    return 0;
+#endif
+  (void)ctx;
+  return 1;
+}
+
 static NO_INLINE unsigned int
 aria_crypt(ARIA_context *ctx, byte *out, const byte *in,
 	   u32 key[][ARIA_RD_KEY_WORDS])
@@ -971,6 +993,21 @@ aria_crypt(ARIA_context *ctx, byte *out, const byte *in,
   u32 reg0, reg1, reg2, reg3;
   int rounds = ctx->rounds;
   int rkidx = 0;
+
+#ifdef USE_GFNI_AVX512
+  if (ctx->use_gfni_avx512)
+    {
+      _gcry_aria_gfni_avx512_crypt_blk1(ctx, out, in, key);
+      return ASM_EXTRA_STACK;
+    }
+#endif
+#ifdef USE_GFNI_AVX2
+  if (ctx->use_gfni_avx2)
+    {
+      _gcry_aria_gfni_avx2_crypt_blk1(ctx, out, in, key);
+      return ASM_EXTRA_STACK;
+    }
+#endif
 
   reg0 = buf_get_be32(in + 0);
   reg1 = buf_get_be32(in + 4);
@@ -1010,7 +1047,8 @@ aria_encrypt(void *c, byte *outbuf, const byte *inbuf)
 {
   ARIA_context *ctx = (ARIA_context *)c;
 
-  prefetch_sboxes ();
+  if (aria_crypt_uses_sboxes (ctx))
+    prefetch_sboxes ();
 
   return aria_crypt (ctx, outbuf, inbuf, ctx->enc_key);
 }
@@ -1026,7 +1064,8 @@ aria_decrypt(void *c, byte *outbuf, const byte *inbuf)
       ctx->decryption_prepared = 1;
     }
 
-  prefetch_sboxes ();
+  if (aria_crypt_uses_sboxes (ctx))
+    prefetch_sboxes ();
 
   return aria_crypt (ctx, outbuf, inbuf, ctx->dec_key);
 }
@@ -1296,7 +1335,8 @@ _gcry_aria_cbc_enc (void *context, unsigned char *iv,
   unsigned char *last_iv;
   unsigned int burn_depth = 0;
 
-  prefetch_sboxes();
+  if (aria_crypt_uses_sboxes (ctx))
+    prefetch_sboxes();
 
   last_iv = iv;
 
@@ -1369,7 +1409,8 @@ _gcry_aria_cfb_enc (void *context, unsigned char *iv,
   const unsigned char *inbuf = inbuf_arg;
   unsigned int burn_depth = 0;
 
-  prefetch_sboxes();
+  if (aria_crypt_uses_sboxes (ctx))
+    prefetch_sboxes();
 
   for (; nblocks; nblocks--)
     {

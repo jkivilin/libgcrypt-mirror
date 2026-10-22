@@ -1122,6 +1122,53 @@ SECTION_RODATA
 		    BV8(0, 0, 0, 0, 0, 0, 1, 0),
 		    BV8(0, 0, 0, 0, 0, 0, 0, 1))
 
+/* 1-way: byte-swap of 32-bit words. */
+.align 16
+.Lblk1_bswap32:
+	.byte 0x03, 0x02, 0x01, 0x00, 0x07, 0x06, 0x05, 0x04
+	.byte 0x0b, 0x0a, 0x09, 0x08, 0x0f, 0x0e, 0x0d, 0x0c
+
+/* 1-way: diffusion layer, first ('a') and second ('b') byte from each
+ * sbox register. */
+.Lblk1_diff0a:
+	.byte 0x03, 0x07, 0x0b, 0x07, 0x0b, 0x03, 0x07, 0x03
+	.byte 0x07, 0x0b, 0x03, 0x03, 0x07, 0x03, 0x03, 0x0f
+.Lblk1_diff0b:
+	.byte 0x80, 0x0f, 0x0f, 0x0b, 0x0f, 0x0f, 0x80, 0x0b
+	.byte 0x0f, 0x80, 0x0f, 0x07, 0x0b, 0x07, 0x0b, 0x80
+.Lblk1_diff1a:
+	.byte 0x06, 0x02, 0x06, 0x0a, 0x02, 0x0a, 0x02, 0x06
+	.byte 0x0a, 0x06, 0x02, 0x02, 0x02, 0x06, 0x0e, 0x02
+.Lblk1_diff1b:
+	.byte 0x0e, 0x80, 0x0a, 0x0e, 0x0e, 0x0e, 0x0a, 0x80
+	.byte 0x80, 0x0e, 0x06, 0x0e, 0x06, 0x0a, 0x80, 0x0a
+.Lblk1_diff2a:
+	.byte 0x09, 0x05, 0x01, 0x05, 0x05, 0x01, 0x09, 0x01
+	.byte 0x01, 0x01, 0x05, 0x09, 0x01, 0x0d, 0x05, 0x01
+.Lblk1_diff2b:
+	.byte 0x0d, 0x09, 0x80, 0x0d, 0x80, 0x09, 0x0d, 0x0d
+	.byte 0x0d, 0x05, 0x0d, 0x80, 0x09, 0x80, 0x09, 0x05
+.Lblk1_diff3a:
+	.byte 0x04, 0x08, 0x04, 0x00, 0x00, 0x04, 0x00, 0x08
+	.byte 0x00, 0x00, 0x08, 0x04, 0x0c, 0x00, 0x00, 0x04
+.Lblk1_diff3b:
+	.byte 0x08, 0x0c, 0x0c, 0x80, 0x08, 0x80, 0x0c, 0x0c
+	.byte 0x04, 0x0c, 0x80, 0x0c, 0x80, 0x08, 0x04, 0x08
+
+/* 1-way: bytes of last round sbox layer from word position 'n'. */
+.Lblk1_last0:
+	.byte 0x80, 0x80, 0x80, 0x03, 0x80, 0x80, 0x80, 0x07
+	.byte 0x80, 0x80, 0x80, 0x0b, 0x80, 0x80, 0x80, 0x0f
+.Lblk1_last1:
+	.byte 0x80, 0x80, 0x02, 0x80, 0x80, 0x80, 0x06, 0x80
+	.byte 0x80, 0x80, 0x0a, 0x80, 0x80, 0x80, 0x0e, 0x80
+.Lblk1_last2:
+	.byte 0x80, 0x01, 0x80, 0x80, 0x80, 0x05, 0x80, 0x80
+	.byte 0x80, 0x09, 0x80, 0x80, 0x80, 0x0d, 0x80, 0x80
+.Lblk1_last3:
+	.byte 0x00, 0x80, 0x80, 0x80, 0x04, 0x80, 0x80, 0x80
+	.byte 0x08, 0x80, 0x80, 0x80, 0x0c, 0x80, 0x80, 0x80
+
 #endif /* CONFIG_AS_GFNI */
 
 /* 4-bit mask */
@@ -1724,6 +1771,117 @@ _gcry_aria_gfni_avx2_ctr_crypt_blk32:
 	CFI_ENDPROC();
 ELF(.size _gcry_aria_gfni_avx2_ctr_crypt_blk32,
 	  .-_gcry_aria_gfni_avx2_ctr_crypt_blk32;)
+
+/**********************************************************************
+  1-way ARIA
+ **********************************************************************/
+
+#define RAFF	%xmm9
+#define RS2	%xmm10
+#define RINV	%xmm11
+#define RX2	%xmm12
+#define RID	%xmm13
+#define RBSWAP	%xmm14
+
+/* Sboxes S1, S2, X1, X2 of odd round, %xmm0 to %xmm1..%xmm4. */
+#define aria_blk1_sbox_odd() \
+	vgf2p8affineqb $(tf_inv_const), RINV, %xmm0, %xmm3; \
+	vgf2p8affineqb $(tf_x2_const), RX2, %xmm0, %xmm4; \
+	vgf2p8affineinvqb $(tf_aff_const), RAFF, %xmm0, %xmm1; \
+	vgf2p8affineinvqb $(tf_s2_const), RS2, %xmm0, %xmm2; \
+	vgf2p8affineinvqb $0, RID, %xmm3, %xmm3; \
+	vgf2p8affineinvqb $0, RID, %xmm4, %xmm4;
+
+/* Sboxes X1, X2, S1, S2 of even round. */
+#define aria_blk1_sbox_even() \
+	vgf2p8affineqb $(tf_inv_const), RINV, %xmm0, %xmm1; \
+	vgf2p8affineqb $(tf_x2_const), RX2, %xmm0, %xmm2; \
+	vgf2p8affineinvqb $(tf_aff_const), RAFF, %xmm0, %xmm3; \
+	vgf2p8affineinvqb $(tf_s2_const), RS2, %xmm0, %xmm4; \
+	vgf2p8affineinvqb $0, RID, %xmm1, %xmm1; \
+	vgf2p8affineinvqb $0, RID, %xmm2, %xmm2;
+
+/* Diffusion layer and round key, to %xmm0. */
+#define aria_blk1_diff(key) \
+	vpshufb .Lblk1_diff0a rRIP, %xmm1, %xmm5; \
+	vpshufb .Lblk1_diff0b rRIP, %xmm1, %xmm1; \
+	vpshufb .Lblk1_diff1a rRIP, %xmm2, %xmm6; \
+	vpshufb .Lblk1_diff1b rRIP, %xmm2, %xmm2; \
+	vpshufb .Lblk1_diff2a rRIP, %xmm3, %xmm7; \
+	vpshufb .Lblk1_diff2b rRIP, %xmm3, %xmm3; \
+	vpshufb .Lblk1_diff3a rRIP, %xmm4, %xmm8; \
+	vpshufb .Lblk1_diff3b rRIP, %xmm4, %xmm4; \
+	vpxor %xmm5, %xmm1, %xmm1; \
+	vpxor %xmm6, %xmm2, %xmm2; \
+	vpxor %xmm7, %xmm3, %xmm3; \
+	vpxor %xmm8, %xmm4, %xmm4; \
+	vpxor key, %xmm1, %xmm1; \
+	vpxor %xmm4, %xmm3, %xmm3; \
+	vpxor %xmm2, %xmm1, %xmm1; \
+	vpxor %xmm3, %xmm1, %xmm0;
+
+/* Last round: sbox outputs without diffusion, and round key. */
+#define aria_blk1_last(key) \
+	vpshufb .Lblk1_last0 rRIP, %xmm1, %xmm1; \
+	vpshufb .Lblk1_last1 rRIP, %xmm2, %xmm2; \
+	vpshufb .Lblk1_last2 rRIP, %xmm3, %xmm3; \
+	vpshufb .Lblk1_last3 rRIP, %xmm4, %xmm4; \
+	vpxor key, %xmm1, %xmm1; \
+	vpxor %xmm3, %xmm2, %xmm2; \
+	vpxor %xmm4, %xmm1, %xmm1; \
+	vpxor %xmm2, %xmm1, %xmm1;
+
+.align 16
+.globl _gcry_aria_gfni_avx2_crypt_blk1
+ELF(.type _gcry_aria_gfni_avx2_crypt_blk1,@function;)
+_gcry_aria_gfni_avx2_crypt_blk1:
+	/* input:
+	 *	%rdi: ctx, CTX
+	 *	%rsi: dst
+	 *	%rdx: src
+	 *	%rcx: round keys
+	 */
+	CFI_STARTPROC();
+
+	vpbroadcastq .Ltf_aff_bitmatrix rRIP, RAFF;
+	vpbroadcastq .Ltf_s2_bitmatrix rRIP, RS2;
+	vpbroadcastq .Ltf_inv_bitmatrix rRIP, RINV;
+	vpbroadcastq .Ltf_x2_bitmatrix rRIP, RX2;
+	vpbroadcastq .Ltf_id_bitmatrix rRIP, RID;
+	vmovdqa .Lblk1_bswap32 rRIP, RBSWAP;
+
+	/* Odd and even round pairs, excluding last pair. */
+	movl ARIA_CTX_rounds(CTX), %eax;
+	shrl $1, %eax;
+	subl $1, %eax;
+
+	vmovdqu (%rdx), %xmm0;
+	vpshufb RBSWAP, %xmm0, %xmm0;
+	vpxor (%rcx), %xmm0, %xmm0;
+
+.align 16
+.Lblk1_loop:
+	aria_blk1_sbox_odd();
+	aria_blk1_diff(16(%rcx));
+	aria_blk1_sbox_even();
+	aria_blk1_diff(32(%rcx));
+	addq $32, %rcx;
+	subl $1, %eax;
+	jnz .Lblk1_loop;
+
+	aria_blk1_sbox_odd();
+	aria_blk1_diff(16(%rcx));
+	aria_blk1_sbox_even();
+	aria_blk1_last(32(%rcx));
+
+	vpshufb RBSWAP, %xmm1, %xmm1;
+	vmovdqu %xmm1, (%rsi);
+
+	vzeroall;
+	ret_spec_stop;
+	CFI_ENDPROC();
+ELF(.size _gcry_aria_gfni_avx2_crypt_blk1,
+	  .-_gcry_aria_gfni_avx2_crypt_blk1;)
 #endif /* CONFIG_AS_GFNI */
 
 #endif /* ENABLE_AVX2_SUPPORT && ENABLE_AESNI_SUPPORT */
