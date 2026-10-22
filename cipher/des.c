@@ -132,6 +132,27 @@
 # define USE_AMD64_ASM 1
 #endif
 
+/* USE_GFNI_AVX512 indicates whether to compile with Intel GFNI/AVX512 code. */
+#undef USE_GFNI_AVX512
+#if defined(USE_AMD64_ASM) && defined(ENABLE_GFNI_SUPPORT) && \
+    defined(ENABLE_AVX512_SUPPORT)
+# define USE_GFNI_AVX512 1
+#endif
+
+/* Assembly implementations use SystemV ABI, ABI conversion and additional
+ * stack to store XMM6-XMM15 needed on Win64. */
+#undef ASM_FUNC_ABI
+#undef ASM_EXTRA_STACK
+#ifdef USE_GFNI_AVX512
+# ifdef HAVE_COMPATIBLE_GCC_WIN64_PLATFORM_AS
+#  define ASM_FUNC_ABI __attribute__((sysv_abi))
+#  define ASM_EXTRA_STACK (10 * 16)
+# else
+#  define ASM_FUNC_ABI
+#  define ASM_EXTRA_STACK 0
+# endif
+#endif
+
 /* Helper macro to force alignment to 16 bytes.  */
 #ifdef HAVE_GCC_ATTRIBUTE_ALIGNED
 # define ATTR_ALIGNED_16  __attribute__ ((aligned (16)))
@@ -168,6 +189,19 @@ typedef struct _des_ctx
   }
 des_ctx[1];
 
+#ifdef USE_GFNI_AVX512
+/*
+ * Round key constants of GFNI/AVX512 implementation, each byte replicated
+ * to 32-bit word.
+ */
+struct des3_gfni_avx512_keys
+  {
+    u32 kc[48][8];
+    u32 fix[3][8];
+    u32 exitfix[2][8];
+  };
+#endif
+
 /*
  * Encryption/Decryption context of Triple-DES
  */
@@ -178,6 +212,12 @@ typedef struct _tripledes_ctx
     struct {
       int no_weak_key;
     } flags;
+#ifdef USE_GFNI_AVX512
+    unsigned int use_gfni_avx512:1;
+    unsigned int gfni_avx512_keys_ready:1;
+    struct des3_gfni_avx512_keys gfni_avx512_enc;
+    struct des3_gfni_avx512_keys gfni_avx512_dec;
+#endif
   }
 tripledes_ctx[1];
 
@@ -754,6 +794,41 @@ tripledes_set3keys (struct _tripledes_ctx *ctx,
 }
 
 
+#ifdef USE_GFNI_AVX512
+
+extern void _gcry_3des_gfni_avx512_ctr_enc(const void *keys, byte *out,
+                                           const byte *in, byte *ctr)
+                                           ASM_FUNC_ABI;
+
+extern void _gcry_3des_gfni_avx512_cbc_dec(const void *keys, byte *out,
+                                           const byte *in, byte *iv)
+                                           ASM_FUNC_ABI;
+
+extern void _gcry_3des_gfni_avx512_cfb_dec(const void *keys, byte *out,
+                                           const byte *in, byte *iv)
+                                           ASM_FUNC_ABI;
+
+extern void _gcry_3des_gfni_avx512_setkey(void *enc_keys, void *dec_keys,
+                                          const u32 *encrypt_subkeys)
+                                          ASM_FUNC_ABI;
+
+/* Key schedule is built on first bulk use to keep setkey cheap for users
+ * that never reach the 64-block path. */
+static inline void
+des3_gfni_avx512_prepare (struct _tripledes_ctx *ctx)
+{
+  if (!ctx->gfni_avx512_keys_ready)
+    {
+      _gcry_3des_gfni_avx512_setkey (&ctx->gfni_avx512_enc,
+                                     &ctx->gfni_avx512_dec,
+                                     ctx->encrypt_subkeys);
+      ctx->gfni_avx512_keys_ready = 1;
+    }
+}
+
+#endif /*USE_GFNI_AVX512*/
+
+
 
 #ifdef USE_AMD64_ASM
 
@@ -881,6 +956,37 @@ _gcry_3des_ctr_enc(void *context, unsigned char *ctr, void *outbuf_arg,
   unsigned char tmpbuf[DES_BLOCKSIZE];
   int burn_stack_depth = TRIPLEDES_ECB_BURN_STACK;
 
+#ifdef USE_GFNI_AVX512
+  if (ctx->use_gfni_avx512 && nblocks >= 64)
+    {
+      int did_use_gfni_avx512 = 0;
+
+      des3_gfni_avx512_prepare (ctx);
+
+      /* Process data in 64 block chunks. */
+      while (nblocks >= 64)
+        {
+          _gcry_3des_gfni_avx512_ctr_enc(&ctx->gfni_avx512_enc, outbuf, inbuf,
+                                         ctr);
+
+          nblocks -= 64;
+          outbuf += 64 * DES_BLOCKSIZE;
+          inbuf  += 64 * DES_BLOCKSIZE;
+          did_use_gfni_avx512 = 1;
+        }
+
+      if (did_use_gfni_avx512)
+        {
+          int avx512_burn_stack_depth = 2 * sizeof(void *) + ASM_EXTRA_STACK;
+
+          if (burn_stack_depth < avx512_burn_stack_depth)
+            burn_stack_depth = avx512_burn_stack_depth;
+        }
+
+      /* Use generic code to handle smaller chunks... */
+    }
+#endif
+
 #ifdef USE_AMD64_ASM
   {
     int asm_burn_depth = 9 * sizeof(void *);
@@ -931,6 +1037,37 @@ _gcry_3des_cbc_dec(void *context, unsigned char *iv, void *outbuf_arg,
   unsigned char savebuf[DES_BLOCKSIZE];
   int burn_stack_depth = TRIPLEDES_ECB_BURN_STACK;
 
+#ifdef USE_GFNI_AVX512
+  if (ctx->use_gfni_avx512 && nblocks >= 64)
+    {
+      int did_use_gfni_avx512 = 0;
+
+      des3_gfni_avx512_prepare (ctx);
+
+      /* Process data in 64 block chunks. */
+      while (nblocks >= 64)
+        {
+          _gcry_3des_gfni_avx512_cbc_dec(&ctx->gfni_avx512_dec, outbuf, inbuf,
+                                         iv);
+
+          nblocks -= 64;
+          outbuf += 64 * DES_BLOCKSIZE;
+          inbuf  += 64 * DES_BLOCKSIZE;
+          did_use_gfni_avx512 = 1;
+        }
+
+      if (did_use_gfni_avx512)
+        {
+          int avx512_burn_stack_depth = 2 * sizeof(void *) + ASM_EXTRA_STACK;
+
+          if (burn_stack_depth < avx512_burn_stack_depth)
+            burn_stack_depth = avx512_burn_stack_depth;
+        }
+
+      /* Use generic code to handle smaller chunks... */
+    }
+#endif
+
 #ifdef USE_AMD64_ASM
   {
     int asm_burn_depth = 10 * sizeof(void *);
@@ -978,6 +1115,37 @@ _gcry_3des_cfb_dec(void *context, unsigned char *iv, void *outbuf_arg,
   unsigned char *outbuf = outbuf_arg;
   const unsigned char *inbuf = inbuf_arg;
   int burn_stack_depth = TRIPLEDES_ECB_BURN_STACK;
+
+#ifdef USE_GFNI_AVX512
+  if (ctx->use_gfni_avx512 && nblocks >= 64)
+    {
+      int did_use_gfni_avx512 = 0;
+
+      des3_gfni_avx512_prepare (ctx);
+
+      /* Process data in 64 block chunks. */
+      while (nblocks >= 64)
+        {
+          _gcry_3des_gfni_avx512_cfb_dec(&ctx->gfni_avx512_enc, outbuf, inbuf,
+                                         iv);
+
+          nblocks -= 64;
+          outbuf += 64 * DES_BLOCKSIZE;
+          inbuf  += 64 * DES_BLOCKSIZE;
+          did_use_gfni_avx512 = 1;
+        }
+
+      if (did_use_gfni_avx512)
+        {
+          int avx512_burn_stack_depth = 2 * sizeof(void *) + ASM_EXTRA_STACK;
+
+          if (burn_stack_depth < avx512_burn_stack_depth)
+            burn_stack_depth = avx512_burn_stack_depth;
+        }
+
+      /* Use generic code to handle smaller chunks... */
+    }
+#endif
 
 #ifdef USE_AMD64_ASM
   {
@@ -1253,6 +1421,15 @@ do_tripledes_setkey ( void *context, const byte *key, unsigned keylen,
   bulk_ops->ctr16be_enc =  _gcry_3des_ctr_enc;
 
   tripledes_set3keys ( ctx, key, key+8, key+16);
+
+#ifdef USE_GFNI_AVX512
+  {
+    unsigned int hwf = _gcry_get_hw_features ();
+
+    ctx->use_gfni_avx512 = (hwf & HWF_INTEL_GFNI) && (hwf & HWF_INTEL_AVX512);
+    ctx->gfni_avx512_keys_ready = 0;
+  }
+#endif
 
   if (ctx->flags.no_weak_key)
     ; /* Detection has been disabled.  */

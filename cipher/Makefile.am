@@ -99,7 +99,7 @@ EXTRA_libcipher_la_SOURCES = \
 	crc-armv8-aarch64-ce.S \
 	crc-ppc.c \
 	crc-riscv-zbb-zbc.c \
-	des.c des-amd64.S \
+	des.c des-amd64.S des-gfni-avx512-amd64.S \
 	dilithium.c dilithium.h pubkey-dilithium.c \
 	dsa.c \
 	elgamal.c \
