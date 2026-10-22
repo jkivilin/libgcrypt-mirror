@@ -3890,6 +3890,13 @@ LIST_MEMBER(seed, $enabled_ciphers)
 if test "$found" = "1" ; then
    GCRYPT_CIPHERS="$GCRYPT_CIPHERS seed.lo"
    AC_DEFINE(USE_SEED, 1, [Defined if this module should be included])
+
+   case "${host}" in
+      x86_64-*-*)
+         # Build with the GFNI/AVX512 implementation
+         GCRYPT_ASM_CIPHERS="$GCRYPT_ASM_CIPHERS seed-gfni-avx512-amd64.lo"
+      ;;
+   esac
 fi
 
 LIST_MEMBER(camellia, $enabled_ciphers)

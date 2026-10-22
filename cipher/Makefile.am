@@ -135,7 +135,7 @@ EXTRA_libcipher_la_SOURCES = \
 	rsa.c \
 	salsa20.c salsa20-amd64.S salsa20-armv7-neon.S \
 	scrypt.c \
-	seed.c \
+	seed.c seed-gfni-avx512-amd64.S \
 	serpent.c serpent-sse2-amd64.S serpent-avx2-amd64.S \
 	serpent-avx512-x86.c serpent-armv7-neon.S \
 	simd-common-aarch64.h simd-common-ppc.h simd-common-riscv.h \

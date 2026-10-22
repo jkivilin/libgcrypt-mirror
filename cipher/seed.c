@@ -31,6 +31,20 @@
 #include "cipher.h"
 #include "bufhelp.h"
 #include "cipher-internal.h"
+#include "bulkhelp.h"
+
+/* USE_GFNI_AVX512 indicates whether to compile with AMD64 GFNI/AVX512 code. */
+#undef USE_GFNI_AVX512
+#if defined(__x86_64__) && (defined(HAVE_COMPATIBLE_GCC_AMD64_PLATFORM_AS) || \
+    defined(HAVE_COMPATIBLE_GCC_WIN64_PLATFORM_AS))
+# if defined(ENABLE_GFNI_SUPPORT) && defined(ENABLE_AVX512_SUPPORT)
+#  define USE_GFNI_AVX512 1
+# endif
+#endif
+
+/* Minimum number of blocks for processing partial 64 block chunks with
+ * GFNI/AVX512 implementation. */
+#define GFNI_AVX512_MIN_BLKS 4
 
 #define NUMKC	16
 
@@ -61,6 +75,83 @@ typedef struct
 {
   u32 keyschedule[32];
 } SEED_context;
+
+#ifdef USE_GFNI_AVX512
+/* Assembly implementations use SystemV ABI, ABI conversion and additional
+ * stack to store XMM6-XMM15 needed on Win64. */
+# ifdef HAVE_COMPATIBLE_GCC_WIN64_PLATFORM_AS
+#  define ASM_FUNC_ABI __attribute__((sysv_abi))
+# else
+#  define ASM_FUNC_ABI
+# endif
+
+/* Assembler implementations of SEED using GFNI and AVX512.  Process 64
+   blocks in parallel.
+ */
+extern void _gcry_seed_gfni_avx512_blk1_64 (const SEED_context *ctx,
+					    byte *out, const byte *in,
+					    size_t num_blks,
+					    int encrypt) ASM_FUNC_ABI;
+
+extern void _gcry_seed_gfni_avx512_ctr_enc (const SEED_context *ctx,
+					    unsigned char *out,
+					    const unsigned char *in,
+					    unsigned char *ctr) ASM_FUNC_ABI;
+
+extern void _gcry_seed_gfni_avx512_cbc_dec (const SEED_context *ctx,
+					    unsigned char *out,
+					    const unsigned char *in,
+					    unsigned char *iv) ASM_FUNC_ABI;
+
+extern void _gcry_seed_gfni_avx512_cfb_dec (const SEED_context *ctx,
+					    unsigned char *out,
+					    const unsigned char *in,
+					    unsigned char *iv) ASM_FUNC_ABI;
+
+extern void _gcry_seed_gfni_avx512_ocb_enc (const SEED_context *ctx,
+					    unsigned char *out,
+					    const unsigned char *in,
+					    unsigned char *offset,
+					    unsigned char *checksum,
+					    const u64 Ls[64]) ASM_FUNC_ABI;
+
+extern void _gcry_seed_gfni_avx512_ocb_dec (const SEED_context *ctx,
+					    unsigned char *out,
+					    const unsigned char *in,
+					    unsigned char *offset,
+					    unsigned char *checksum,
+					    const u64 Ls[64]) ASM_FUNC_ABI;
+
+extern void _gcry_seed_gfni_avx512_ocb_auth (const SEED_context *ctx,
+					     const unsigned char *abuf,
+					     unsigned char *offset,
+					     unsigned char *checksum,
+					     const u64 Ls[64]) ASM_FUNC_ABI;
+
+static void _gcry_seed_ctr_enc (void *context, unsigned char *ctr,
+				void *outbuf_arg, const void *inbuf_arg,
+				size_t nblocks);
+static void _gcry_seed_ctr32le_enc (void *context, unsigned char *ctr,
+				    void *outbuf_arg, const void *inbuf_arg,
+				    size_t nblocks);
+static void _gcry_seed_cbc_dec (void *context, unsigned char *iv,
+				void *outbuf_arg, const void *inbuf_arg,
+				size_t nblocks);
+static void _gcry_seed_cfb_dec (void *context, unsigned char *iv,
+				void *outbuf_arg, const void *inbuf_arg,
+				size_t nblocks);
+static size_t _gcry_seed_ocb_crypt (gcry_cipher_hd_t c, void *outbuf_arg,
+				    const void *inbuf_arg, size_t nblocks,
+				    int encrypt);
+static size_t _gcry_seed_ocb_auth (gcry_cipher_hd_t c, const void *abuf_arg,
+				   size_t nblocks);
+static void _gcry_seed_xts_crypt (void *context, unsigned char *tweak,
+				  void *outbuf_arg, const void *inbuf_arg,
+				  size_t nblocks, int encrypt);
+static void _gcry_seed_ecb_crypt (void *context, void *outbuf_arg,
+				  const void *inbuf_arg, size_t nblocks,
+				  int encrypt);
+#endif
 
 static const u32 SS0[256] = {
     0x2989a1a8, 0x05858184, 0x16c6d2d4, 0x13c3d3d0, 0x14445054, 0x1d0d111c,
@@ -315,8 +406,27 @@ seed_setkey (void *context, const byte *key, const unsigned keylen,
 {
   SEED_context *ctx = context;
   int rc = do_setkey (ctx, key, keylen);
-  (void)bulk_ops;
+#ifdef USE_GFNI_AVX512
+  unsigned int hwf = _gcry_get_hw_features ();
+#endif
   _gcry_burn_stack (4*6 + sizeof(void*)*2 + sizeof(int)*2);
+
+  /* Setup bulk encryption routines.  */
+  memset (bulk_ops, 0, sizeof(*bulk_ops));
+#ifdef USE_GFNI_AVX512
+  if ((hwf & HWF_INTEL_GFNI) && (hwf & HWF_INTEL_AVX512))
+    {
+      bulk_ops->cbc_dec = _gcry_seed_cbc_dec;
+      bulk_ops->cfb_dec = _gcry_seed_cfb_dec;
+      bulk_ops->ctr16be_enc = _gcry_seed_ctr_enc;
+      bulk_ops->ctr32le_enc = _gcry_seed_ctr32le_enc;
+      bulk_ops->ocb_crypt = _gcry_seed_ocb_crypt;
+      bulk_ops->ocb_auth = _gcry_seed_ocb_auth;
+      bulk_ops->xts_crypt = _gcry_seed_xts_crypt;
+      bulk_ops->ecb_crypt = _gcry_seed_ecb_crypt;
+    }
+#endif
+
   return rc;
 }
 
@@ -425,12 +535,348 @@ seed_decrypt (void *context, byte *outbuf, const byte *inbuf)
   return /*burn_stack*/ (4*6);
 }
 
+
+#ifdef USE_GFNI_AVX512
+static unsigned int
+seed_crypt_blk1_64 (void *context, byte *out, const byte *in,
+		    size_t num_blks, int encrypt)
+{
+  SEED_context *ctx = context;
+
+  if (num_blks >= GFNI_AVX512_MIN_BLKS)
+    {
+      _gcry_seed_gfni_avx512_blk1_64 (ctx, out, in, num_blks, encrypt);
+      return 0;
+    }
+
+  while (num_blks)
+    {
+      if (encrypt)
+	do_encrypt (ctx, out, in);
+      else
+	do_decrypt (ctx, out, in);
+
+      out += 16;
+      in += 16;
+      num_blks--;
+    }
+
+  return /*burn_stack*/ (4*6);
+}
+
+static unsigned int
+seed_encrypt_blk1_64 (void *ctx, byte *out, const byte *in, size_t num_blks)
+{
+  return seed_crypt_blk1_64 (ctx, out, in, num_blks, 1);
+}
+
+static unsigned int
+seed_decrypt_blk1_64 (void *ctx, byte *out, const byte *in, size_t num_blks)
+{
+  return seed_crypt_blk1_64 (ctx, out, in, num_blks, 0);
+}
+
+/* Bulk encryption of complete blocks in CTR mode.  This function is only
+   intended for the bulk encryption feature of cipher.c.  CTR is expected to be
+   of size 16. */
+static void
+_gcry_seed_ctr_enc (void *context, unsigned char *ctr, void *outbuf_arg,
+		    const void *inbuf_arg, size_t nblocks)
+{
+  SEED_context *ctx = context;
+  unsigned char *outbuf = outbuf_arg;
+  const unsigned char *inbuf = inbuf_arg;
+  unsigned int burn_stack_depth = 0;
+
+  /* Process data in 64 block chunks. */
+  while (nblocks >= 64)
+    {
+      _gcry_seed_gfni_avx512_ctr_enc (ctx, outbuf, inbuf, ctr);
+
+      nblocks -= 64;
+      outbuf += 64 * 16;
+      inbuf  += 64 * 16;
+    }
+
+  /* Process remaining blocks with partial 64 block chunk. */
+  if (nblocks)
+    {
+      byte tmpbuf64[64 * 16];
+      unsigned int tmp_used = 16;
+
+      burn_stack_depth = bulk_ctr_enc_128 (ctx, seed_encrypt_blk1_64, outbuf,
+					   inbuf, nblocks, ctr, tmpbuf64, 64,
+					   &tmp_used);
+      wipememory (tmpbuf64, tmp_used);
+    }
+
+  if (burn_stack_depth)
+    _gcry_burn_stack (burn_stack_depth);
+}
+
+/* Bulk encryption of complete blocks in CTR32LE mode (for GCM-SIV). */
+static void
+_gcry_seed_ctr32le_enc (void *context, unsigned char *ctr, void *outbuf_arg,
+			const void *inbuf_arg, size_t nblocks)
+{
+  SEED_context *ctx = context;
+  unsigned char *outbuf = outbuf_arg;
+  const unsigned char *inbuf = inbuf_arg;
+  unsigned int burn_stack_depth = 0;
+
+  if (nblocks)
+    {
+      byte tmpbuf64[64 * 16];
+      unsigned int tmp_used = 16;
+
+      burn_stack_depth = bulk_ctr32le_enc_128 (ctx, seed_encrypt_blk1_64,
+					       outbuf, inbuf, nblocks, ctr,
+					       tmpbuf64, 64, &tmp_used);
+      wipememory (tmpbuf64, tmp_used);
+    }
+
+  if (burn_stack_depth)
+    _gcry_burn_stack (burn_stack_depth);
+}
+
+/* Bulk decryption of complete blocks in CBC mode.  This function is only
+   intended for the bulk encryption feature of cipher.c. */
+static void
+_gcry_seed_cbc_dec (void *context, unsigned char *iv, void *outbuf_arg,
+		    const void *inbuf_arg, size_t nblocks)
+{
+  SEED_context *ctx = context;
+  unsigned char *outbuf = outbuf_arg;
+  const unsigned char *inbuf = inbuf_arg;
+  unsigned int burn_stack_depth = 0;
+
+  /* Process data in 64 block chunks. */
+  while (nblocks >= 64)
+    {
+      _gcry_seed_gfni_avx512_cbc_dec (ctx, outbuf, inbuf, iv);
+
+      nblocks -= 64;
+      outbuf += 64 * 16;
+      inbuf  += 64 * 16;
+    }
+
+  /* Process remaining blocks with partial 64 block chunk. */
+  if (nblocks)
+    {
+      byte tmpbuf64[64 * 16];
+      unsigned int tmp_used = 16;
+
+      burn_stack_depth = bulk_cbc_dec_128 (ctx, seed_decrypt_blk1_64, outbuf,
+					   inbuf, nblocks, iv, tmpbuf64, 64,
+					   &tmp_used);
+      wipememory (tmpbuf64, tmp_used);
+    }
+
+  if (burn_stack_depth)
+    _gcry_burn_stack (burn_stack_depth);
+}
+
+/* Bulk decryption of complete blocks in CFB mode.  This function is only
+   intended for the bulk encryption feature of cipher.c. */
+static void
+_gcry_seed_cfb_dec (void *context, unsigned char *iv, void *outbuf_arg,
+		    const void *inbuf_arg, size_t nblocks)
+{
+  SEED_context *ctx = context;
+  unsigned char *outbuf = outbuf_arg;
+  const unsigned char *inbuf = inbuf_arg;
+  unsigned int burn_stack_depth = 0;
+
+  /* Process data in 64 block chunks. */
+  while (nblocks >= 64)
+    {
+      _gcry_seed_gfni_avx512_cfb_dec (ctx, outbuf, inbuf, iv);
+
+      nblocks -= 64;
+      outbuf += 64 * 16;
+      inbuf  += 64 * 16;
+    }
+
+  /* Process remaining blocks with partial 64 block chunk. */
+  if (nblocks)
+    {
+      byte tmpbuf64[64 * 16];
+      unsigned int tmp_used = 16;
+
+      burn_stack_depth = bulk_cfb_dec_128 (ctx, seed_encrypt_blk1_64, outbuf,
+					   inbuf, nblocks, iv, tmpbuf64, 64,
+					   &tmp_used);
+      wipememory (tmpbuf64, tmp_used);
+    }
+
+  if (burn_stack_depth)
+    _gcry_burn_stack (burn_stack_depth);
+}
+
+/* Bulk encryption/decryption of complete blocks in OCB mode. */
+static size_t
+_gcry_seed_ocb_crypt (gcry_cipher_hd_t c, void *outbuf_arg,
+		      const void *inbuf_arg, size_t nblocks, int encrypt)
+{
+  SEED_context *ctx = (void *)&c->context.c;
+  unsigned char *outbuf = outbuf_arg;
+  const unsigned char *inbuf = inbuf_arg;
+  unsigned int burn_stack_depth = 0;
+  u64 blkn = c->u_mode.ocb.data_nblocks;
+
+  if (nblocks >= 64)
+    {
+      u64 Ls[64];
+      u64 *l;
+
+      l = bulk_ocb_prepare_L_pointers_array_blk64 (c, Ls, blkn);
+
+      /* Process data in 64 block chunks. */
+      while (nblocks >= 64)
+	{
+	  blkn += 64;
+	  *l = (uintptr_t)(void *)ocb_get_l (c, blkn - blkn % 64);
+
+	  if (encrypt)
+	    _gcry_seed_gfni_avx512_ocb_enc (ctx, outbuf, inbuf, c->u_iv.iv,
+					    c->u_ctr.ctr, Ls);
+	  else
+	    _gcry_seed_gfni_avx512_ocb_dec (ctx, outbuf, inbuf, c->u_iv.iv,
+					    c->u_ctr.ctr, Ls);
+
+	  nblocks -= 64;
+	  outbuf += 64 * 16;
+	  inbuf  += 64 * 16;
+	}
+    }
+
+  /* Process remaining blocks with partial 64 block chunk. */
+  if (nblocks)
+    {
+      byte tmpbuf64[64 * 16];
+      unsigned int tmp_used = 16;
+
+      burn_stack_depth = bulk_ocb_crypt_128 (c, ctx,
+					     encrypt ? seed_encrypt_blk1_64
+						     : seed_decrypt_blk1_64,
+					     outbuf, inbuf, nblocks, &blkn,
+					     encrypt, tmpbuf64, 64, &tmp_used);
+      wipememory (tmpbuf64, tmp_used);
+    }
+
+  c->u_mode.ocb.data_nblocks = blkn;
+
+  if (burn_stack_depth)
+    _gcry_burn_stack (burn_stack_depth + 4 * sizeof(void *));
+
+  return 0;
+}
+
+/* Bulk authentication of complete blocks in OCB mode. */
+static size_t
+_gcry_seed_ocb_auth (gcry_cipher_hd_t c, const void *abuf_arg, size_t nblocks)
+{
+  SEED_context *ctx = (void *)&c->context.c;
+  const unsigned char *abuf = abuf_arg;
+  unsigned int burn_stack_depth = 0;
+  u64 blkn = c->u_mode.ocb.aad_nblocks;
+
+  if (nblocks >= 64)
+    {
+      u64 Ls[64];
+      u64 *l;
+
+      l = bulk_ocb_prepare_L_pointers_array_blk64 (c, Ls, blkn);
+
+      /* Process data in 64 block chunks. */
+      while (nblocks >= 64)
+	{
+	  blkn += 64;
+	  *l = (uintptr_t)(void *)ocb_get_l (c, blkn - blkn % 64);
+
+	  _gcry_seed_gfni_avx512_ocb_auth (ctx, abuf, c->u_mode.ocb.aad_offset,
+					   c->u_mode.ocb.aad_sum, Ls);
+
+	  nblocks -= 64;
+	  abuf += 64 * 16;
+	}
+    }
+
+  /* Process remaining blocks with partial 64 block chunk. */
+  if (nblocks)
+    {
+      byte tmpbuf64[64 * 16];
+      unsigned int tmp_used = 16;
+
+      burn_stack_depth = bulk_ocb_auth_128 (c, ctx, seed_encrypt_blk1_64, abuf,
+					    nblocks, &blkn, tmpbuf64, 64,
+					    &tmp_used);
+      wipememory (tmpbuf64, tmp_used);
+    }
+
+  c->u_mode.ocb.aad_nblocks = blkn;
+
+  if (burn_stack_depth)
+    _gcry_burn_stack (burn_stack_depth + 4 * sizeof(void *));
+
+  return 0;
+}
+
+/* Bulk encryption/decryption of complete blocks in XTS mode. */
+static void
+_gcry_seed_xts_crypt (void *context, unsigned char *tweak, void *outbuf_arg,
+		      const void *inbuf_arg, size_t nblocks, int encrypt)
+{
+  SEED_context *ctx = context;
+  unsigned char *outbuf = outbuf_arg;
+  const unsigned char *inbuf = inbuf_arg;
+  unsigned int burn_stack_depth = 0;
+
+  if (nblocks)
+    {
+      unsigned char tmpbuf[64 * 16];
+      unsigned int tmp_used = 16;
+
+      burn_stack_depth = bulk_xts_crypt_128 (ctx,
+					     encrypt ? seed_encrypt_blk1_64
+						     : seed_decrypt_blk1_64,
+					     outbuf, inbuf, nblocks, tweak,
+					     tmpbuf, 64, &tmp_used);
+      wipememory (tmpbuf, tmp_used);
+    }
+
+  if (burn_stack_depth)
+    _gcry_burn_stack (burn_stack_depth);
+}
+
+/* Bulk encryption/decryption of complete blocks in ECB mode. */
+static void
+_gcry_seed_ecb_crypt (void *context, void *outbuf_arg, const void *inbuf_arg,
+		      size_t nblocks, int encrypt)
+{
+  SEED_context *ctx = context;
+  unsigned char *outbuf = outbuf_arg;
+  const unsigned char *inbuf = inbuf_arg;
+  unsigned int burn_stack_depth = 0;
+
+  if (nblocks)
+    burn_stack_depth = bulk_ecb_crypt_128 (ctx,
+					   encrypt ? seed_encrypt_blk1_64
+						   : seed_decrypt_blk1_64,
+					   outbuf, inbuf, nblocks, 64);
+
+  if (burn_stack_depth)
+    _gcry_burn_stack (burn_stack_depth);
+}
+#endif /*USE_GFNI_AVX512*/
+
 
 /* Test a single encryption and decryption with each key size. */
 static const char*
 selftest (void)
 {
   SEED_context ctx;
+  cipher_bulk_ops_t bulk_ops;
   byte scratch[16];
 
   /* The test vector is taken from the appendix section B.3 of RFC4269.
@@ -448,7 +894,7 @@ selftest (void)
     0x22, 0x6B, 0xC3, 0x14, 0x2C, 0xD4, 0x0D, 0x4A,
   };
 
-  seed_setkey (&ctx, key, sizeof(key), NULL);
+  seed_setkey (&ctx, key, sizeof(key), &bulk_ops);
   seed_encrypt (&ctx, scratch, plaintext);
   if (memcmp (scratch, ciphertext, sizeof (ciphertext)))
     return "SEED test encryption failed.";
