@@ -14118,11 +14118,12 @@ static void
 check_ctr16_overflow (void)
 {
   /* One 128-bit and one 64-bit block cipher cover both blocksize code paths
-     in _gcry_cipher_ctr_encrypt_ctx. */
+     in _gcry_cipher_ctr_encrypt_ctx.  Twofish adds 64-block bulk calls. */
   if (verbose)
     fprintf (stderr, "  Starting CTR 16-bit overflow checks.\n");
   cipher_ctr16_overflow_test (GCRY_CIPHER_AES);
   cipher_ctr16_overflow_test (GCRY_CIPHER_BLOWFISH);
+  cipher_ctr16_overflow_test (GCRY_CIPHER_TWOFISH);
   if (verbose)
     fprintf (stderr, "  Completed CTR 16-bit overflow checks.\n");
 }
