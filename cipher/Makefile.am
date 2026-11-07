@@ -169,7 +169,7 @@ EXTRA_libcipher_la_SOURCES = \
 	tiger.c \
 	whirlpool.c whirlpool-sse2-amd64.S \
 	twofish.c twofish-amd64.S twofish-arm.S twofish-aarch64.S \
-	twofish-avx2-amd64.S \
+	twofish-avx2-amd64.S twofish-gfni-avx512-amd64.S \
 	rfc2268.c \
 	camellia.c camellia.h camellia-glue.c camellia-aesni-avx-amd64.S \
 	camellia-aesni-avx2-amd64.h \

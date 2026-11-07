@@ -81,6 +81,13 @@
 # endif
 #endif
 
+/* USE_GFNI_AVX512 indicates whether to compile with GFNI/AVX512 code. */
+#undef USE_GFNI_AVX512
+#if defined(USE_AMD64_ASM) && defined(ENABLE_GFNI_SUPPORT) && \
+    defined(ENABLE_AVX512_SUPPORT)
+# define USE_GFNI_AVX512 1
+#endif
+
 
 /* Prototype for the self-test function. */
 static const char *selftest(void);
@@ -118,8 +125,16 @@ static void _gcry_twofish_ecb_crypt (void *context, void *outbuf_arg,
 typedef struct {
    u32 s[4][256], w[8], k[32];
 
+#ifdef USE_GFNI_AVX512
+   struct
+   {
+     byte hi[2][64];
+     byte lo[2][64];
+   } gs[4];
+   unsigned int use_gfni_avx512:1;
+#endif
 #ifdef USE_AVX2
-  int use_avx2;
+   unsigned int use_avx2:1;
 #endif
 } TWOFISH_context;
 
@@ -127,7 +142,7 @@ typedef struct {
 /* Assembly implementations use SystemV ABI, ABI conversion and additional
  * stack to store XMM6-XMM15 needed on Win64. */
 #undef ASM_FUNC_ABI
-#if defined(USE_AVX2)
+#if defined(USE_AVX2) || defined(USE_GFNI_AVX512)
 # ifdef HAVE_COMPATIBLE_GCC_WIN64_PLATFORM_AS
 #  define ASM_FUNC_ABI __attribute__((sysv_abi))
 # else
@@ -759,6 +774,11 @@ do_twofish_setkey (TWOFISH_context *ctx, const byte *key, const unsigned keylen)
   return 0;
 }
 
+#ifdef USE_GFNI_AVX512
+extern void _gcry_twofish_gfni_avx512_setup_key (TWOFISH_context *ctx)
+  ASM_FUNC_ABI;
+#endif
+
 static gcry_err_code_t
 twofish_setkey (void *context, const byte *key, unsigned int keylen,
                 cipher_bulk_ops_t *bulk_ops)
@@ -771,6 +791,12 @@ twofish_setkey (void *context, const byte *key, unsigned int keylen,
 
 #ifdef USE_AVX2
   ctx->use_avx2 = (hwfeatures & HWF_INTEL_AVX2) != 0;
+#endif
+#ifdef USE_GFNI_AVX512
+  ctx->use_gfni_avx512 = (hwfeatures & HWF_INTEL_GFNI)
+			 && (hwfeatures & HWF_INTEL_AVX512);
+  if (!rc && ctx->use_gfni_avx512)
+    _gcry_twofish_gfni_avx512_setup_key (ctx);
 #endif
 
   /* Setup bulk encryption routines.  */
@@ -832,6 +858,50 @@ extern void _gcry_twofish_avx2_ocb_auth(const TWOFISH_context *ctx,
 					unsigned char *offset,
 					unsigned char *checksum,
 					const u64 Ls[16]) ASM_FUNC_ABI;
+#endif
+
+
+#ifdef USE_GFNI_AVX512
+/* Assembler implementations of Twofish using GFNI/AVX512. */
+extern void _gcry_twofish_gfni_avx512_blk1_16 (const TWOFISH_context *c,
+					       byte *out, const byte *in,
+					       size_t num_blks,
+					       int encrypt) ASM_FUNC_ABI;
+
+extern void _gcry_twofish_gfni_avx512_ctr_enc(const TWOFISH_context *ctx,
+					      unsigned char *out,
+					      const unsigned char *in,
+					      unsigned char *ctr) ASM_FUNC_ABI;
+
+extern void _gcry_twofish_gfni_avx512_cbc_dec(const TWOFISH_context *ctx,
+					      unsigned char *out,
+					      const unsigned char *in,
+					      unsigned char *iv) ASM_FUNC_ABI;
+
+extern void _gcry_twofish_gfni_avx512_cfb_dec(const TWOFISH_context *ctx,
+					      unsigned char *out,
+					      const unsigned char *in,
+					      unsigned char *iv) ASM_FUNC_ABI;
+
+extern void _gcry_twofish_gfni_avx512_ocb_enc(const TWOFISH_context *ctx,
+					      unsigned char *out,
+					      const unsigned char *in,
+					      unsigned char *offset,
+					      unsigned char *checksum,
+					      const u64 Ls[16]) ASM_FUNC_ABI;
+
+extern void _gcry_twofish_gfni_avx512_ocb_dec(const TWOFISH_context *ctx,
+					      unsigned char *out,
+					      const unsigned char *in,
+					      unsigned char *offset,
+					      unsigned char *checksum,
+					      const u64 Ls[16]) ASM_FUNC_ABI;
+
+extern void _gcry_twofish_gfni_avx512_ocb_auth(const TWOFISH_context *ctx,
+					       const unsigned char *abuf,
+					       unsigned char *offset,
+					       unsigned char *checksum,
+					       const u64 Ls[16]) ASM_FUNC_ABI;
 #endif
 
 
@@ -1143,6 +1213,21 @@ _gcry_twofish_ctr_enc(void *context, unsigned char *ctr, void *outbuf_arg,
   unsigned char tmpbuf[TWOFISH_BLOCKSIZE];
   unsigned int burn, burn_stack_depth = 0;
 
+#ifdef USE_GFNI_AVX512
+  if (ctx->use_gfni_avx512)
+    {
+      /* Process data in 16 block chunks. */
+      while (nblocks >= 16)
+        {
+          _gcry_twofish_gfni_avx512_ctr_enc(ctx, outbuf, inbuf, ctr);
+
+          nblocks -= 16;
+          outbuf += 16 * TWOFISH_BLOCKSIZE;
+          inbuf  += 16 * TWOFISH_BLOCKSIZE;
+        }
+    }
+#endif
+
 #ifdef USE_AVX2
   if (ctx->use_avx2)
     {
@@ -1221,6 +1306,21 @@ _gcry_twofish_cbc_dec(void *context, unsigned char *iv, void *outbuf_arg,
   unsigned char savebuf[TWOFISH_BLOCKSIZE];
   unsigned int burn, burn_stack_depth = 0;
 
+#ifdef USE_GFNI_AVX512
+  if (ctx->use_gfni_avx512)
+    {
+      /* Process data in 16 block chunks. */
+      while (nblocks >= 16)
+        {
+          _gcry_twofish_gfni_avx512_cbc_dec(ctx, outbuf, inbuf, iv);
+
+          nblocks -= 16;
+          outbuf += 16 * TWOFISH_BLOCKSIZE;
+          inbuf  += 16 * TWOFISH_BLOCKSIZE;
+        }
+    }
+#endif
+
 #ifdef USE_AVX2
   if (ctx->use_avx2)
     {
@@ -1295,6 +1395,21 @@ _gcry_twofish_cfb_dec(void *context, unsigned char *iv, void *outbuf_arg,
   const unsigned char *inbuf = inbuf_arg;
   unsigned int burn, burn_stack_depth = 0;
 
+#ifdef USE_GFNI_AVX512
+  if (ctx->use_gfni_avx512)
+    {
+      /* Process data in 16 block chunks. */
+      while (nblocks >= 16)
+        {
+          _gcry_twofish_gfni_avx512_cfb_dec(ctx, outbuf, inbuf, iv);
+
+          nblocks -= 16;
+          outbuf += 16 * TWOFISH_BLOCKSIZE;
+          inbuf  += 16 * TWOFISH_BLOCKSIZE;
+        }
+    }
+#endif
+
 #ifdef USE_AVX2
   if (ctx->use_avx2)
     {
@@ -1365,6 +1480,34 @@ _gcry_twofish_ocb_crypt (gcry_cipher_hd_t c, void *outbuf_arg,
   const unsigned char *inbuf = inbuf_arg;
   unsigned int burn, burn_stack_depth = 0;
   u64 blkn = c->u_mode.ocb.data_nblocks;
+
+#ifdef USE_GFNI_AVX512
+  if (ctx->use_gfni_avx512 && nblocks >= 16)
+    {
+      u64 Ls[16];
+      u64 *l;
+
+      l = bulk_ocb_prepare_L_pointers_array_blk16 (c, Ls, blkn);
+
+      /* Process data in 16 block chunks. */
+      while (nblocks >= 16)
+	{
+	  blkn += 16;
+	  *l = (uintptr_t)(void *)ocb_get_l(c, blkn - blkn % 16);
+
+	  if (encrypt)
+	    _gcry_twofish_gfni_avx512_ocb_enc(ctx, outbuf, inbuf, c->u_iv.iv,
+					      c->u_ctr.ctr, Ls);
+	  else
+	    _gcry_twofish_gfni_avx512_ocb_dec(ctx, outbuf, inbuf, c->u_iv.iv,
+					      c->u_ctr.ctr, Ls);
+
+	  nblocks -= 16;
+	  outbuf += 16 * TWOFISH_BLOCKSIZE;
+	  inbuf  += 16 * TWOFISH_BLOCKSIZE;
+	}
+    }
+#endif
 
 #ifdef USE_AVX2
   if (ctx->use_avx2)
@@ -1463,6 +1606,29 @@ _gcry_twofish_ocb_auth (gcry_cipher_hd_t c, const void *abuf_arg,
   unsigned int burn, burn_stack_depth = 0;
   u64 blkn = c->u_mode.ocb.aad_nblocks;
 
+#ifdef USE_GFNI_AVX512
+  if (ctx->use_gfni_avx512 && nblocks >= 16)
+    {
+      u64 Ls[16];
+      u64 *l;
+
+      l = bulk_ocb_prepare_L_pointers_array_blk16 (c, Ls, blkn);
+
+      /* Process data in 16 block chunks. */
+      while (nblocks >= 16)
+	{
+	  blkn += 16;
+	  *l = (uintptr_t)(void *)ocb_get_l(c, blkn - blkn % 16);
+
+	  _gcry_twofish_gfni_avx512_ocb_auth(ctx, abuf, c->u_mode.ocb.aad_offset,
+					     c->u_mode.ocb.aad_sum, Ls);
+
+	  nblocks -= 16;
+	  abuf += 16 * TWOFISH_BLOCKSIZE;
+	}
+    }
+#endif
+
 #ifdef USE_AVX2
   if (ctx->use_avx2)
     {
@@ -1547,6 +1713,14 @@ twofish_crypt_blk1_16(void *context, byte *out, const byte *in,
   TWOFISH_context *ctx = context;
   unsigned int burn, burn_stack_depth = 0;
 
+#ifdef USE_GFNI_AVX512
+  if (num_blks >= 8 && ctx->use_gfni_avx512)
+    {
+      _gcry_twofish_gfni_avx512_blk1_16 (ctx, out, in, num_blks, encrypt);
+      return 0;
+    }
+#endif
+
 #ifdef USE_AVX2
   if (num_blks == 16 && ctx->use_avx2)
     {
@@ -1620,6 +1794,10 @@ _gcry_twofish_xts_crypt (void *context, unsigned char *tweak, void *outbuf_arg,
       if (ctx->use_avx2)
 	tmpbufsize = 16 * 16;
 #endif
+#ifdef USE_GFNI_AVX512
+      if (ctx->use_gfni_avx512)
+	tmpbufsize = 16 * 16;
+#endif
 
       nburn = bulk_xts_crypt_128(ctx, encrypt ? twofish_encrypt_blk1_16
                                               : twofish_decrypt_blk1_16,
@@ -1658,6 +1836,10 @@ _gcry_twofish_ctr32le_enc(void *context, unsigned char *ctr,
       if (ctx->use_avx2)
 	tmpbufsize = 16 * 16;
 #endif
+#ifdef USE_GFNI_AVX512
+      if (ctx->use_gfni_avx512)
+	tmpbufsize = 16 * 16;
+#endif
 
       nburn = bulk_ctr32le_enc_128 (ctx, twofish_encrypt_blk1_16, outbuf, inbuf,
 				    nblocks, ctr, tmpbuf, tmpbufsize / 16,
@@ -1690,6 +1872,10 @@ _gcry_twofish_ecb_crypt (void *context, void *outbuf_arg, const void *inbuf_arg,
 
 #ifdef USE_AVX2
       if (ctx->use_avx2)
+	fn_maxblocks = 16;
+#endif
+#ifdef USE_GFNI_AVX512
+      if (ctx->use_gfni_avx512)
 	fn_maxblocks = 16;
 #endif
 
