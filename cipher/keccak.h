@@ -63,6 +63,8 @@ typedef struct KECCAK_CONTEXT_S
 } KECCAK_CONTEXT;
 
 
+extern const u64 _gcry_keccak_round_consts_64bit[24 + 1];
+
 unsigned int _gcry_keccak_get_algo_params (int algo, unsigned int *blocksize,
 					   unsigned int *outlen);
 

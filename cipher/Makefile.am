@@ -164,7 +164,7 @@ EXTRA_libcipher_la_SOURCES = \
 	sm3-armv8-aarch64-ce.S sm3-riscv-zvksh-zvkb.c sm3-riscv-zvksh-zvkb.h \
 	sm3-riscv-zvksh-zvkb-m1.c \
 	keccak.c keccak.h keccak_permute_32.h keccak_permute_64.h \
-	keccakx4.c keccakx4.h \
+	keccakx4.c keccakx4.h keccakx4-avx2-x86.c \
 	keccak-armv7-neon.S keccak-amd64-avx512.S \
 	stribog.c \
 	tiger.c \
@@ -420,6 +420,20 @@ rijndael-vp-aarch64.o: $(srcdir)/rijndael-vp-aarch64.c Makefile
 
 rijndael-vp-aarch64.lo: $(srcdir)/rijndael-vp-aarch64.c Makefile
 	`echo $(LTCOMPILE) $(aarch64_simd_cflags) $(custom_depflags) -c $< | $(instrumentation_munging) `
+	$(custom_depfile_lo)
+
+if ENABLE_X86_AVX2_INTRINSICS_EXTRA_CFLAGS
+avx2_cflags = -mavx2
+else
+avx2_cflags =
+endif
+
+keccakx4-avx2-x86.o: $(srcdir)/keccakx4-avx2-x86.c Makefile
+	`echo $(COMPILE) $(avx2_cflags) $(custom_depflags) -c $< | $(instrumentation_munging) `
+	$(custom_depfile_o)
+
+keccakx4-avx2-x86.lo: $(srcdir)/keccakx4-avx2-x86.c Makefile
+	`echo $(LTCOMPILE) $(avx2_cflags) $(custom_depflags) -c $< | $(instrumentation_munging) `
 	$(custom_depfile_lo)
 
 if ENABLE_X86_AVX512_INTRINSICS_EXTRA_CFLAGS

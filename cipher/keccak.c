@@ -120,8 +120,6 @@
 #endif
 
 
-#ifdef NEED_COMMON64
-
 const u64 _gcry_keccak_round_consts_64bit[24 + 1] =
 {
   U64_C(0x0000000000000001), U64_C(0x0000000000008082),
@@ -139,6 +137,8 @@ const u64 _gcry_keccak_round_consts_64bit[24 + 1] =
   U64_C(0xFFFFFFFFFFFFFFFF)
 };
 
+
+#ifdef NEED_COMMON64
 
 #if defined (__riscv) && (__riscv_xlen == 64) \
     && defined(HAVE_GCC_INLINE_ASM_RISCV)

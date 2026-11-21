@@ -25,14 +25,49 @@
 #include "keccakx4.h"
 
 
+/* USE_AVX2 indicates whether to compile with Intel AVX2 code. */
+#undef USE_AVX2
+#if (defined(__x86_64) || defined(__i386)) && \
+    defined(HAVE_COMPATIBLE_CC_X86_AVX2_INTRINSICS) && \
+    defined(ENABLE_AVX2_SUPPORT)
+# define USE_AVX2 1
+#endif
+
+
+#ifdef USE_AVX2
+unsigned int _gcry_keccakx4_absorb_once_avx2 (KECCAKX4_LANE *state,
+					      const byte *const in[4],
+					      size_t inlen, unsigned int rate,
+					      byte suffix);
+unsigned int _gcry_keccakx4_squeezeblocks_avx2 (KECCAKX4_LANE *state,
+						byte *const out[4],
+						size_t nblocks,
+						unsigned int rate);
+
+static const keccakx4_ops_t keccakx4_avx2_ops =
+  {
+    _gcry_keccakx4_absorb_once_avx2,
+    _gcry_keccakx4_squeezeblocks_avx2
+  };
+#endif /* USE_AVX2 */
+
+
 static void
 keccakx4_init (KECCAKX4_CONTEXT *ctx, const gcry_md_spec_t *spec)
 {
   const keccakx4_ops_t *ops = NULL;
+  unsigned int hwf = _gcry_get_hw_features ();
   unsigned int suffix;
   unsigned int outlen;
 
+  (void)hwf;
+
   suffix = _gcry_keccak_get_algo_params (spec->algo, &ctx->rate, &outlen);
+
+#ifdef USE_AVX2
+  if (!ops && (hwf & HWF_INTEL_AVX2))
+    ops = &keccakx4_avx2_ops;
+#endif
 
   if (ops)
     {

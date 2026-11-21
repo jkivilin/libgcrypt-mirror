@@ -1867,6 +1867,53 @@ fi
 
 
 #
+# Check whether compiler supports x86/AVX2 intrinsics
+#
+_gcc_cflags_save=$CFLAGS
+CFLAGS="$CFLAGS -mavx2"
+
+AC_CACHE_CHECK([whether compiler supports x86/AVX2 intrinsics],
+      [gcry_cv_cc_x86_avx2_intrinsics],
+      [if test "$mpi_cpu_arch" != "x86" ||
+	  test "$try_asm_modules" != "yes" ; then
+	gcry_cv_cc_x86_avx2_intrinsics="n/a"
+      else
+	gcry_cv_cc_x86_avx2_intrinsics=no
+	AC_LINK_IFELSE([AC_LANG_SOURCE(
+	[[#include <immintrin.h>
+	  __m256i fn(void *in, __m128i y)
+	  {
+	    __m256i x;
+	    x = _mm256_loadu_si256 (in);
+	    x = _mm256_shuffle_epi8 (x, _mm256_castsi128_si256 (y));
+	    x = _mm256_xor_si256 (x, _mm256_set1_epi64x (1));
+	    x = _mm256_or_si256 (_mm256_slli_epi64 (x, 1),
+				 _mm256_srli_epi64 (x, 63));
+	    return _mm256_permute2x128_si256 (x, x, 0x11);
+	  }
+	  int main(void)
+	  {
+	    __m256i y = _mm256_setzero_si256();
+	    __m256i r = fn(&y, _mm_setzero_si128());
+	    _mm256_zeroall();
+	    return (int)_mm_cvtsi128_si32(_mm256_castsi256_si128(r));
+	  }
+	  ]])],
+	[gcry_cv_cc_x86_avx2_intrinsics=yes])
+      fi])
+if test "$gcry_cv_cc_x86_avx2_intrinsics" = "yes" ; then
+    AC_DEFINE(HAVE_COMPATIBLE_CC_X86_AVX2_INTRINSICS,1,
+	    [Defined if underlying compiler supports x86/AVX2 intrinsics])
+fi
+
+AM_CONDITIONAL(ENABLE_X86_AVX2_INTRINSICS_EXTRA_CFLAGS,
+	       test "$gcry_cv_cc_x86_avx2_intrinsics" = "yes")
+
+# Restore flags.
+CFLAGS=$_gcc_cflags_save;
+
+
+#
 # Check whether compiler supports x86/AVX512 intrinsics
 #
 _gcc_cflags_save=$CFLAGS
@@ -4309,6 +4356,11 @@ if test "$found" = "1" ; then
          fi
       ;;
    esac
+
+   if test x"$avx2support" = xyes ; then
+      # Build with the AVX2 implementation
+      GCRYPT_ASM_DIGESTS="$GCRYPT_ASM_DIGESTS keccakx4-avx2-x86.lo"
+   fi
 fi
 
 LIST_MEMBER(tiger, $enabled_digests)
