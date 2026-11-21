@@ -78,6 +78,7 @@ static int no_secure_memory;
 
 /* Prototypes.  */
 static gpg_err_code_t external_lock_test (int cmd);
+static gpg_err_code_t run_internal_test (int test_id);
 
 
 
@@ -866,6 +867,9 @@ _gcry_vcontrol (enum gcry_ctl_cmds cmd, va_list arg_ptr)
     case PRIV_CTL_DUMP_SECMEM_STATS:
       _gcry_secmem_dump_stats (1);
       break;
+    case PRIV_CTL_RUN_INTERNAL_TEST:
+      rc = run_internal_test (va_arg (arg_ptr, int));
+      break;
 
     case GCRYCTL_DISABLE_HWF:
       {
@@ -1433,4 +1437,27 @@ external_lock_test (int cmd)
     }
 
   return rc;
+}
+
+
+/* Run a self-check of an internal interface.  TEST_ID is one of the
+   INTERNAL_TEST_* values from gcrypt-testapi.h.  Returns
+   GPG_ERR_NOT_SUPPORTED if the tested module is not built in.
+
+   This function is used by the regression tests - it is not part of
+   the public API!
+ */
+static gpg_err_code_t
+run_internal_test (int test_id)
+{
+  switch (test_id)
+    {
+#ifdef USE_SHA3
+    case INTERNAL_TEST_KECCAKX4:
+      return _gcry_keccakx4_selftest ();
+#endif
+
+    default:
+      return GPG_ERR_NOT_SUPPORTED;
+    }
 }

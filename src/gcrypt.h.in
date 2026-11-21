@@ -349,6 +349,7 @@ enum gcry_ctl_cmds
     GCRYCTL_MD_CUSTOMIZE = 88,
     GCRYCTL_FIPS_SERVICE_INDICATOR = 89,
     GCRYCTL_FIPS_REJECT_NON_FIPS = 90
+    /* Note: 91 is used internally.  */
   };
 
 /* Perform various operations defined by CMD. */

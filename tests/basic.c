@@ -14780,6 +14780,26 @@ check_one_md_final(int algo, const char *expect, unsigned int expectlen)
 
 
 static void
+check_keccakx4 (void)
+{
+  gpg_error_t err;
+
+  if (verbose)
+    fprintf (stderr, "  checking keccakx4\n");
+
+  err = gcry_control (PRIV_CTL_RUN_INTERNAL_TEST, INTERNAL_TEST_KECCAKX4);
+  if (gpg_err_code (err) == GPG_ERR_NOT_SUPPORTED)
+    {
+      if (verbose)
+	fprintf (stderr, "  keccakx4 not supported, skipped\n");
+      return;
+    }
+  if (err)
+    fail ("keccakx4 internal test failed: %s\n", gpg_strerror (err));
+}
+
+
+static void
 check_digests (void)
 {
   static const char blake2_data_vector[] =
@@ -16254,6 +16274,8 @@ check_digests (void)
 
       gcry_md_close (hd);
     }
+
+  check_keccakx4 ();
 
  leave:
   if (verbose)

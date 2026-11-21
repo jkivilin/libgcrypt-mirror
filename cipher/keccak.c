@@ -25,6 +25,7 @@
 #include "bufhelp.h"
 #include "cipher.h"
 #include "hash-common.h"
+#include "keccak.h"
 
 
 
@@ -117,52 +118,6 @@
 #ifdef USE_32BIT
 # define NEED_COMMON32BI 1
 #endif
-
-
-#define SHA3_DELIMITED_SUFFIX 0x06
-#define SHAKE_DELIMITED_SUFFIX 0x1F
-#define CSHAKE_DELIMITED_SUFFIX 0x04
-
-typedef struct
-{
-  union {
-#ifdef NEED_COMMON64
-    u64 state64[25];
-#endif
-#ifdef NEED_COMMON32BI
-    u32 state32bi[50];
-#endif
-  } u;
-} KECCAK_STATE;
-
-
-typedef struct
-{
-  unsigned int (*permute)(KECCAK_STATE *hd);
-  unsigned int (*absorb)(KECCAK_STATE *hd, int pos, const byte *lanes,
-			 size_t nlanes, int blocklanes);
-  unsigned int (*extract) (KECCAK_STATE *hd, unsigned int pos, byte *outbuf,
-			   unsigned int outlen);
-} keccak_ops_t;
-
-
-typedef struct KECCAK_CONTEXT_S
-{
-  KECCAK_STATE state;
-  unsigned int outlen;
-  unsigned int blocksize;
-  unsigned int count;
-  unsigned int suffix:8;
-  unsigned int shake_in_extract_mode:1;
-  unsigned int shake_in_read_mode:1;
-  const keccak_ops_t *ops;
-#ifdef USE_S390X_CRYPTO
-  unsigned int kimd_func;
-  unsigned int buf_pos;
-  byte buf[1344 / 8]; /* SHAKE128 requires biggest buffer, 1344 bits. */
-#endif
-} KECCAK_CONTEXT;
-
 
 
 #ifdef NEED_COMMON64
@@ -1166,6 +1121,54 @@ keccak_write (void *context, const void *inbuf_arg, size_t inlen)
 }
 
 
+unsigned int
+_gcry_keccak_get_algo_params (int algo, unsigned int *blocksize,
+			      unsigned int *outlen)
+{
+  unsigned int suffix;
+
+  switch (algo)
+    {
+    case GCRY_MD_SHA3_224:
+      suffix = SHA3_DELIMITED_SUFFIX;
+      *blocksize = 1152 / 8;
+      *outlen = 224 / 8;
+      break;
+    case GCRY_MD_SHA3_256:
+      suffix = SHA3_DELIMITED_SUFFIX;
+      *blocksize = 1088 / 8;
+      *outlen = 256 / 8;
+      break;
+    case GCRY_MD_SHA3_384:
+      suffix = SHA3_DELIMITED_SUFFIX;
+      *blocksize = 832 / 8;
+      *outlen = 384 / 8;
+      break;
+    case GCRY_MD_SHA3_512:
+      suffix = SHA3_DELIMITED_SUFFIX;
+      *blocksize = 576 / 8;
+      *outlen = 512 / 8;
+      break;
+    case GCRY_MD_CSHAKE128:
+    case GCRY_MD_SHAKE128:
+      suffix = SHAKE_DELIMITED_SUFFIX;
+      *blocksize = 1344 / 8;
+      *outlen = 256 / 8;
+      break;
+    case GCRY_MD_CSHAKE256:
+    case GCRY_MD_SHAKE256:
+      suffix = SHAKE_DELIMITED_SUFFIX;
+      *blocksize = 1088 / 8;
+      *outlen = 512 / 8;
+      break;
+    default:
+      BUG();
+    }
+
+  return suffix;
+}
+
+
 static void
 keccak_init (int algo, void *context, unsigned int flags)
 {
@@ -1217,44 +1220,8 @@ keccak_init (int algo, void *context, unsigned int flags)
 #endif
 
   /* Set input block size, in Keccak terms this is called 'rate'. */
-
-  switch (algo)
-    {
-    case GCRY_MD_SHA3_224:
-      ctx->suffix = SHA3_DELIMITED_SUFFIX;
-      ctx->blocksize = 1152 / 8;
-      ctx->outlen = 224 / 8;
-      break;
-    case GCRY_MD_SHA3_256:
-      ctx->suffix = SHA3_DELIMITED_SUFFIX;
-      ctx->blocksize = 1088 / 8;
-      ctx->outlen = 256 / 8;
-      break;
-    case GCRY_MD_SHA3_384:
-      ctx->suffix = SHA3_DELIMITED_SUFFIX;
-      ctx->blocksize = 832 / 8;
-      ctx->outlen = 384 / 8;
-      break;
-    case GCRY_MD_SHA3_512:
-      ctx->suffix = SHA3_DELIMITED_SUFFIX;
-      ctx->blocksize = 576 / 8;
-      ctx->outlen = 512 / 8;
-      break;
-    case GCRY_MD_CSHAKE128:
-    case GCRY_MD_SHAKE128:
-      ctx->suffix = SHAKE_DELIMITED_SUFFIX;
-      ctx->blocksize = 1344 / 8;
-      ctx->outlen = 256 / 8;
-      break;
-    case GCRY_MD_CSHAKE256:
-    case GCRY_MD_SHAKE256:
-      ctx->suffix = SHAKE_DELIMITED_SUFFIX;
-      ctx->blocksize = 1088 / 8;
-      ctx->outlen = 512 / 8;
-      break;
-    default:
-      BUG();
-    }
+  ctx->suffix = _gcry_keccak_get_algo_params (algo, &ctx->blocksize,
+					      &ctx->outlen);
 
 #ifdef USE_S390X_CRYPTO
   ctx->kimd_func = 0;

@@ -152,6 +152,9 @@ void _gcry_register_primegen_progress (gcry_handler_progress_t cb,
 gpg_err_code_t _gcry_cshake_customize (void *context,
                                        struct gcry_cshake_customization *p);
 
+/*-- keccakx4.c --*/
+gpg_err_code_t _gcry_keccakx4_selftest (void);
+
 /*-- pubkey.c --*/
 
 /* Declarations for the cipher specifications.  */
