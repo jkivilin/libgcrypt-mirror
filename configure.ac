@@ -4348,6 +4348,7 @@ if test "$found" = "1" ; then
       x86_64-*-*)
          # Build with the assembly implementation
          GCRYPT_ASM_DIGESTS="$GCRYPT_ASM_DIGESTS keccak-amd64-avx512.lo"
+         GCRYPT_ASM_DIGESTS="$GCRYPT_ASM_DIGESTS keccakx4-amd64-avx512.lo"
       ;;
       arm*-*-*)
          if test x"$neonsupport" = xyes ; then

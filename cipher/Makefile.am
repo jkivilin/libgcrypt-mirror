@@ -164,7 +164,7 @@ EXTRA_libcipher_la_SOURCES = \
 	sm3-armv8-aarch64-ce.S sm3-riscv-zvksh-zvkb.c sm3-riscv-zvksh-zvkb.h \
 	sm3-riscv-zvksh-zvkb-m1.c \
 	keccak.c keccak.h keccak_permute_32.h keccak_permute_64.h \
-	keccakx4.c keccakx4.h keccakx4-avx2-x86.c \
+	keccakx4.c keccakx4.h keccakx4-avx2-x86.c keccakx4-amd64-avx512.S \
 	keccak-armv7-neon.S keccak-amd64-avx512.S \
 	stribog.c \
 	tiger.c \

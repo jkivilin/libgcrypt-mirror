@@ -33,6 +33,24 @@
 # define USE_AVX2 1
 #endif
 
+/* USE_AVX512 indicates whether to compile with Intel AVX512 code. */
+#undef USE_AVX512
+#if defined(__x86_64__) && defined(HAVE_GCC_INLINE_ASM_AVX512) && \
+    (defined(HAVE_COMPATIBLE_GCC_AMD64_PLATFORM_AS) || \
+     defined(HAVE_COMPATIBLE_GCC_WIN64_PLATFORM_AS))
+# define USE_AVX512 1
+#endif
+
+
+/* x86-64 vector register assembly implementations use SystemV ABI, ABI
+ * conversion needed on Win64 through function attribute. */
+#undef ASM_FUNC_ABI
+#if defined(USE_AVX512) && defined(HAVE_COMPATIBLE_GCC_WIN64_PLATFORM_AS)
+# define ASM_FUNC_ABI __attribute__((sysv_abi))
+#else
+# define ASM_FUNC_ABI
+#endif
+
 
 #ifdef USE_AVX2
 unsigned int _gcry_keccakx4_absorb_once_avx2 (KECCAKX4_LANE *state,
@@ -52,6 +70,41 @@ static const keccakx4_ops_t keccakx4_avx2_ops =
 #endif /* USE_AVX2 */
 
 
+#ifdef USE_AVX512
+extern ASM_FUNC_ABI unsigned int
+_gcry_keccakx4_absorb_once_avx512 (KECCAKX4_LANE *state,
+				   const byte *const in[4], u64 inlen,
+				   u64 rate, u64 suffix, const u64 *rconst);
+
+extern ASM_FUNC_ABI unsigned int
+_gcry_keccakx4_squeeze_blocks_avx512 (KECCAKX4_LANE *state,
+				      byte *const out[4], u64 nblocks,
+				      u64 rate, const u64 *rconst);
+
+static unsigned int
+keccakx4_absorb_once_avx512 (KECCAKX4_LANE *state, const byte *const in[4],
+			     size_t inlen, unsigned int rate, byte suffix)
+{
+  return _gcry_keccakx4_absorb_once_avx512 (state, in, inlen, rate, suffix,
+					    _gcry_keccak_round_consts_64bit);
+}
+
+static unsigned int
+keccakx4_squeezeblocks_avx512 (KECCAKX4_LANE *state, byte *const out[4],
+			       size_t nblocks, unsigned int rate)
+{
+  return _gcry_keccakx4_squeeze_blocks_avx512 (state, out, nblocks, rate,
+					       _gcry_keccak_round_consts_64bit);
+}
+
+static const keccakx4_ops_t keccakx4_avx512_ops =
+  {
+    keccakx4_absorb_once_avx512,
+    keccakx4_squeezeblocks_avx512
+  };
+#endif /* USE_AVX512 */
+
+
 static void
 keccakx4_init (KECCAKX4_CONTEXT *ctx, const gcry_md_spec_t *spec)
 {
@@ -64,6 +117,10 @@ keccakx4_init (KECCAKX4_CONTEXT *ctx, const gcry_md_spec_t *spec)
 
   suffix = _gcry_keccak_get_algo_params (spec->algo, &ctx->rate, &outlen);
 
+#ifdef USE_AVX512
+  if (!ops && (hwf & HWF_INTEL_AVX512))
+    ops = &keccakx4_avx512_ops;
+#endif
 #ifdef USE_AVX2
   if (!ops && (hwf & HWF_INTEL_AVX2))
     ops = &keccakx4_avx2_ops;
